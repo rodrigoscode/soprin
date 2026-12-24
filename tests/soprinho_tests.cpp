@@ -739,8 +739,8 @@ private slots:
         QCOMPARE(backend.title(), QString("Kickoff"));
         QCOMPARE(item(window->contentItem(), "liveTitle")->property("text").toString(), QString("Kickoff"));
         QTRY_VERIFY(backend.transcript()->count() >= 1);
-        auto *speaker = item(window->contentItem(), "speakerName");
-        QVERIFY(speaker);
+        QQuickItem *speaker = nullptr;
+        QTRY_VERIFY2((speaker = item(window->contentItem(), "speakerName")), "the first transcript line never showed up");
         QVERIFY2(speaker->property("text").toString() == "Others",
                  "the core writes \"Outros\" in its events; the window names speakers by their id, in the window's language");
 
