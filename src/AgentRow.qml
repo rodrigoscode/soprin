@@ -54,7 +54,7 @@ RowLayout {
             wrapMode: Text.Wrap
             text: row.modelData.error ? row.modelData.error
                 : row.signedIn ? (row.modelData.detail || "")
-                : row.installed ? qsTr("Sign in once in the terminal; soprinho reuses the CLI's own login.")
+                : row.installed ? qsTr("Sign in once in the terminal; soprin reuses the CLI's own login.")
                 : row.modelData.installable ? qsTr("Install its command-line tool, then sign in.")
                 : qsTr("Install its command-line tool from the official site, then sign in.")
             color: row.modelData.error ? ui.danger : ui.faint

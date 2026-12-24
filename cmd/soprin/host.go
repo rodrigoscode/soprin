@@ -10,17 +10,17 @@ import (
 	"sync"
 	"time"
 
-	"soprinho/internal/adapters/ffmpeg"
-	"soprinho/internal/adapters/pulse"
-	"soprinho/internal/adapters/store"
-	"soprinho/internal/adapters/superwhisper"
-	"soprinho/internal/clock"
-	"soprinho/internal/core/api"
-	"soprinho/internal/core/assist"
-	"soprinho/internal/core/events"
-	"soprinho/internal/core/hub"
-	"soprinho/internal/core/meeting"
-	"soprinho/internal/core/vad"
+	"soprin/internal/adapters/ffmpeg"
+	"soprin/internal/adapters/pulse"
+	"soprin/internal/adapters/store"
+	"soprin/internal/adapters/superwhisper"
+	"soprin/internal/clock"
+	"soprin/internal/core/api"
+	"soprin/internal/core/assist"
+	"soprin/internal/core/events"
+	"soprin/internal/core/hub"
+	"soprin/internal/core/meeting"
+	"soprin/internal/core/vad"
 )
 
 var errBusy = errors.New("já tem uma reunião gravando; pare antes de começar outra")

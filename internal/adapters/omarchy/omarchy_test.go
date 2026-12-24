@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"soprinho/internal/core/agent"
+	"soprin/internal/core/agent"
 )
 
 func TestInstallAsksOmarchyForTheAgentsCLI(t *testing.T) {

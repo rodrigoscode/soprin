@@ -121,9 +121,9 @@ QJsonArray DemoCore::agents() const {
     return out;
 }
 
-void DemoCore::runInTerminal(const QStringList &soprinhoArgs, Done done) {
-    const QString name = soprinhoArgs.value(soprinhoArgs.size() - 1);
-    QTimer::singleShot(900, this, [this, name, verb = soprinhoArgs.value(1), done] {
+void DemoCore::runInTerminal(const QStringList &soprinArgs, Done done) {
+    const QString name = soprinArgs.value(soprinArgs.size() - 1);
+    QTimer::singleShot(900, this, [this, name, verb = soprinArgs.value(1), done] {
         m_agentState[name] = verb == "install" ? LoggedOut : LoggedIn;
         done({});
     });
@@ -153,7 +153,7 @@ void DemoCore::reply(int id, const QString &question) {
 
 void DemoCore::subscribe() {
     QTimer::singleShot(0, this, [this] {
-        emit Core::event({{"type", "soprinho.connected"}});
+        emit Core::event({{"type", "soprin.connected"}});
         if (m_autoStart) {
             m_agent = "claude";
             m_auto = false;

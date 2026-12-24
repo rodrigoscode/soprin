@@ -6,7 +6,7 @@ import (
 	"errors"
 	"testing"
 
-	"soprinho/internal/core/events"
+	"soprin/internal/core/events"
 )
 
 type ctl struct {

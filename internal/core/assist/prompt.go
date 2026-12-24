@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"strings"
 
-	"soprinho/internal/core/agent"
-	"soprinho/internal/core/events"
+	"soprin/internal/core/agent"
+	"soprin/internal/core/events"
 )
 
 type Mode string

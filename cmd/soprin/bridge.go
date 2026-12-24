@@ -2,8 +2,8 @@ package main
 
 /*
 #include <stdlib.h>
-typedef void (*soprinho_event_fn)(void *ctx, const char *json);
-static inline void soprinho_emit(soprinho_event_fn fn, void *ctx, const char *json) { fn(ctx, json); }
+typedef void (*soprin_event_fn)(void *ctx, const char *json);
+static inline void soprin_emit(soprin_event_fn fn, void *ctx, const char *json) { fn(ctx, json); }
 */
 import "C"
 
@@ -15,9 +15,9 @@ import (
 	"time"
 	"unsafe"
 
-	"soprinho/internal/adapters/unixsock"
-	"soprinho/internal/clock"
-	"soprinho/internal/core/api"
+	"soprin/internal/adapters/unixsock"
+	"soprin/internal/clock"
+	"soprin/internal/core/api"
 )
 
 var embedded struct {
@@ -27,8 +27,8 @@ var embedded struct {
 	cancel context.CancelFunc
 }
 
-//export soprinho_cli
-func soprinho_cli(argc C.int, argv **C.char) C.int {
+//export soprin_cli
+func soprin_cli(argc C.int, argv **C.char) C.int {
 	n := int(argc)
 	raw := unsafe.Slice(argv, n)
 	args := make([]string, 0, n)
@@ -38,8 +38,8 @@ func soprinho_cli(argc C.int, argv **C.char) C.int {
 	return C.int(cli(args))
 }
 
-//export soprinho_host_ensure
-func soprinho_host_ensure() C.int {
+//export soprin_host_ensure
+func soprin_host_ensure() C.int {
 	embedded.mu.Lock()
 	defer embedded.mu.Unlock()
 	if embedded.h != nil {
@@ -56,8 +56,8 @@ func soprinho_host_ensure() C.int {
 	return 1
 }
 
-//export soprinho_request
-func soprinho_request(reqJSON *C.char) *C.char {
+//export soprin_request
+func soprin_request(reqJSON *C.char) *C.char {
 	var req api.Request
 	resp := api.Fail(errors.New("pedido inválido"))
 	if json.Unmarshal([]byte(C.GoString(reqJSON)), &req) == nil {
@@ -75,14 +75,14 @@ func soprinho_request(reqJSON *C.char) *C.char {
 	return C.CString(string(b))
 }
 
-//export soprinho_free
-func soprinho_free(p *C.char) { C.free(unsafe.Pointer(p)) }
+//export soprin_free
+func soprin_free(p *C.char) { C.free(unsafe.Pointer(p)) }
 
-// SAFETY: fn and ctx come from C++ and stay valid until soprinho_shutdown; the
+// SAFETY: fn and ctx come from C++ and stay valid until soprin_shutdown; the
 // callback runs on a Go thread, so the receiver must hand the text to its own thread.
 //
-//export soprinho_subscribe
-func soprinho_subscribe(fn C.soprinho_event_fn, ctx unsafe.Pointer) {
+//export soprin_subscribe
+func soprin_subscribe(fn C.soprin_event_fn, ctx unsafe.Pointer) {
 	embedded.mu.Lock()
 	if embedded.cancel != nil {
 		embedded.cancel()
@@ -96,12 +96,12 @@ func soprinho_subscribe(fn C.soprinho_event_fn, ctx unsafe.Pointer) {
 		for sctx.Err() == nil {
 			ch, err := unixsock.Subscribe(sctx, sockPath())
 			if err == nil {
-				emitRaw(fn, ctx, `{"type":"soprinho.connected"}`)
+				emitRaw(fn, ctx, `{"type":"soprin.connected"}`)
 				for e := range ch {
 					b, _ := json.Marshal(e)
 					emitRaw(fn, ctx, string(b))
 				}
-				emitRaw(fn, ctx, `{"type":"soprinho.disconnected"}`)
+				emitRaw(fn, ctx, `{"type":"soprin.disconnected"}`)
 			}
 			if clk.Sleep(sctx, time.Second) != nil {
 				return
@@ -110,14 +110,14 @@ func soprinho_subscribe(fn C.soprinho_event_fn, ctx unsafe.Pointer) {
 	}()
 }
 
-func emitRaw(fn C.soprinho_event_fn, ctx unsafe.Pointer, s string) {
+func emitRaw(fn C.soprin_event_fn, ctx unsafe.Pointer, s string) {
 	cs := C.CString(s)
-	C.soprinho_emit(fn, ctx, cs)
+	C.soprin_emit(fn, ctx, cs)
 	C.free(unsafe.Pointer(cs))
 }
 
-//export soprinho_shutdown
-func soprinho_shutdown() C.int {
+//export soprin_shutdown
+func soprin_shutdown() C.int {
 	embedded.mu.Lock()
 	defer embedded.mu.Unlock()
 	if embedded.cancel != nil {

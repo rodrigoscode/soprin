@@ -8,29 +8,29 @@
 #include <QThreadPool>
 
 extern "C" {
-#include "libsoprinho.h"
+#include "libsoprin.h"
 }
 
-bool GoCore::host() { return soprinho_host_ensure() >= 0; }
+bool GoCore::host() { return soprin_host_ensure() >= 0; }
 
 void GoCore::request(const QJsonObject &request, Reply reply) {
     const QByteArray body = QJsonDocument(request).toJson(QJsonDocument::Compact);
     QPointer<GoCore> self(this);
     QThreadPool::globalInstance()->start([self, body, reply] {
-        char *raw = soprinho_request(const_cast<char *>(body.constData()));
+        char *raw = soprin_request(const_cast<char *>(body.constData()));
         const QJsonObject response = QJsonDocument::fromJson(QByteArray(raw)).object();
-        soprinho_free(raw);
+        soprin_free(raw);
         if (self)
             QMetaObject::invokeMethod(self, [reply, response] { reply(response); }, Qt::QueuedConnection);
     });
 }
 
-void GoCore::subscribe() { soprinho_subscribe(&GoCore::deliver, this); }
+void GoCore::subscribe() { soprin_subscribe(&GoCore::deliver, this); }
 
-void GoCore::runInTerminal(const QStringList &soprinhoArgs, Done done) {
+void GoCore::runInTerminal(const QStringList &soprinArgs, Done done) {
     const QString terminal = QStandardPaths::findExecutable("xdg-terminal-exec");
     if (terminal.isEmpty()) {
-        done(tr("No terminal to open: install xdg-terminal-exec, or run soprinho %1 yourself").arg(soprinhoArgs.join(' ')));
+        done(tr("No terminal to open: install xdg-terminal-exec, or run soprin %1 yourself").arg(soprinArgs.join(' ')));
         return;
     }
     auto *process = new QProcess(this);
@@ -44,10 +44,10 @@ void GoCore::runInTerminal(const QStringList &soprinhoArgs, Done done) {
         process->deleteLater();
         done(process->errorString());
     });
-    process->start(terminal, QStringList{QCoreApplication::applicationFilePath()} + soprinhoArgs);
+    process->start(terminal, QStringList{QCoreApplication::applicationFilePath()} + soprinArgs);
 }
 
-void GoCore::shutdown() { soprinho_shutdown(); }
+void GoCore::shutdown() { soprin_shutdown(); }
 
 // SAFETY: Go calls this on its own thread; the JSON is copied before the call
 // returns and handed to the GUI thread, where the signal is emitted.

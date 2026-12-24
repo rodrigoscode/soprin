@@ -8,11 +8,11 @@ import (
 	"testing"
 	"time"
 
-	"soprinho/internal/clock"
-	"soprinho/internal/core/audio"
-	"soprinho/internal/core/events"
-	"soprinho/internal/core/transcriber"
-	"soprinho/internal/core/vad"
+	"soprin/internal/clock"
+	"soprin/internal/core/audio"
+	"soprin/internal/core/events"
+	"soprin/internal/core/transcriber"
+	"soprin/internal/core/vad"
 )
 
 type scripted []struct {

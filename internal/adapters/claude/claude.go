@@ -10,8 +10,8 @@ import (
 	"os/exec"
 	"strings"
 
-	"soprinho/internal/adapters/agentcli"
-	"soprinho/internal/core/agent"
+	"soprin/internal/adapters/agentcli"
+	"soprin/internal/core/agent"
 )
 
 type Client struct {

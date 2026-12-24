@@ -10,8 +10,8 @@ import (
 	"sync"
 	"time"
 
-	"soprinho/internal/clock"
-	"soprinho/internal/core/transcriber"
+	"soprin/internal/clock"
+	"soprin/internal/core/transcriber"
 )
 
 var (

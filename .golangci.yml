@@ -17,7 +17,7 @@ linters:
             - pkg: net
               desc: "Rede e sockets só em internal/adapters (ex.: internal/adapters/unixsock). O núcleo descreve o protocolo em internal/core/api."
         especifico-de-so-so-em-adapters:
-          files: ["$all", "!**/internal/adapters/**", "!**/cmd/soprinho/**"]
+          files: ["$all", "!**/internal/adapters/**", "!**/cmd/soprin/**"]
           deny:
             - pkg: syscall
               desc: "Código de um sistema só (syscall) quebra o build do Windows/macOS. Ponha num adapter com sufixo _linux.go/_windows.go; o mise run check compila para os três."
@@ -28,8 +28,8 @@ linters:
           deny:
             - pkg: os
               desc: "O núcleo (internal/core) não toca disco nem ambiente: receba uma porta (meeting.Store, events.Sink) e implemente em internal/adapters."
-            - pkg: soprinho/internal/adapters
-              desc: "O núcleo depende de portas (interfaces em internal/core), não de adapters. Quem liga os adapters reais é cmd/soprinho."
+            - pkg: soprin/internal/adapters
+              desc: "O núcleo depende de portas (interfaces em internal/core), não de adapters. Quem liga os adapters reais é cmd/soprin."
     forbidigo:
       analyze-types: true
       forbid:

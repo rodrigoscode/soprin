@@ -11,7 +11,7 @@ public:
     bool host();
     void request(const QJsonObject &request, Reply reply) override;
     void subscribe() override;
-    void runInTerminal(const QStringList &soprinhoArgs, Done done) override;
+    void runInTerminal(const QStringList &soprinArgs, Done done) override;
     void shutdown();
 
 private:

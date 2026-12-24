@@ -6,15 +6,15 @@ import (
 	"strings"
 	"testing"
 
-	"soprinho/internal/core/agent"
+	"soprin/internal/core/agent"
 )
 
 func TestMissingBinaryIsNotInstalled(t *testing.T) {
-	err := Require("soprinho-agente-que-nao-existe")
-	if !errors.Is(err, agent.ErrNotInstalled) || !strings.Contains(err.Error(), "soprinho-agente-que-nao-existe") {
+	err := Require("soprin-agente-que-nao-existe")
+	if !errors.Is(err, agent.ErrNotInstalled) || !strings.Contains(err.Error(), "soprin-agente-que-nao-existe") {
 		t.Fatalf("err=%v, quero ErrNotInstalled com o nome do binário", err)
 	}
-	if err := Interactive(context.Background(), "soprinho-agente-que-nao-existe", agent.Terminal{}, "login"); !errors.Is(err, agent.ErrNotInstalled) {
+	if err := Interactive(context.Background(), "soprin-agente-que-nao-existe", agent.Terminal{}, "login"); !errors.Is(err, agent.ErrNotInstalled) {
 		t.Fatalf("login sem binário: err=%v", err)
 	}
 }

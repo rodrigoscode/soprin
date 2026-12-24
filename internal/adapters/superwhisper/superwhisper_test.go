@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"soprinho/internal/clock"
+	"soprin/internal/clock"
 )
 
 func fake(t *testing.T, sid int, reads ...string) *Client {

@@ -5,7 +5,7 @@ import (
 	"testing/quick"
 	"time"
 
-	"soprinho/internal/core/audio"
+	"soprin/internal/core/audio"
 )
 
 func frame(amp int16) audio.Frame {

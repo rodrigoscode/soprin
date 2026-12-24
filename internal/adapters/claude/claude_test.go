@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"soprinho/internal/core/agent"
+	"soprin/internal/core/agent"
 )
 
 func fake(t *testing.T) (*Client, string) {

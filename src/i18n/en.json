@@ -63,7 +63,7 @@
   "No assistant: only transcribe": "No assistant: only transcribe",
   "No meeting has that title.": "No meeting has that title.",
   "No meetings yet. Record one on the Live page.": "No meetings yet. Record one on the Live page.",
-  "No terminal to open: install xdg-terminal-exec, or run soprinho %1 yourself": "No terminal to open: install xdg-terminal-exec, or run soprinho %1 yourself",
+  "No terminal to open: install xdg-terminal-exec, or run soprin %1 yourself": "No terminal to open: install xdg-terminal-exec, or run soprin %1 yourself",
   "Not installed": "Not installed",
   "Nothing matches the search.": "Nothing matches the search.",
   "Omarchy theme": "Omarchy theme",
@@ -91,7 +91,7 @@
   "Shorter shows text sooner, but cuts more sentences in half.": "Shorter shows text sooner, but cuts more sentences in half.",
   "Show or hide the shortcuts": "Show or hide the shortcuts",
   "Sign in": "Sign in",
-  "Sign in once in the terminal; soprinho reuses the CLI's own login.": "Sign in once in the terminal; soprinho reuses the CLI's own login.",
+  "Sign in once in the terminal; soprin reuses the CLI's own login.": "Sign in once in the terminal; soprin reuses the CLI's own login.",
   "Sign out": "Sign out",
   "Signed in": "Signed in",
   "Signed out": "Signed out",
@@ -116,6 +116,6 @@
   "When someone in the call asks something, a suggestion shows up at once. Off: only when you press A.": "When someone in the call asks something, a suggestion shows up at once. Off: only when you press A.",
   "You": "You",
   "You · microphone": "You · microphone",
-  "soprinho uses the command-line tool of each agent with your own account. Pick the one that answers in the next recordings.": "soprinho uses the command-line tool of each agent with your own account. Pick the one that answers in the next recordings.",
+  "soprin uses the command-line tool of each agent with your own account. Pick the one that answers in the next recordings.": "soprin uses the command-line tool of each agent with your own account. Pick the one that answers in the next recordings.",
   "● Recording · %1": "● Recording · %1"
 }

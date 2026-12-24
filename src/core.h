@@ -16,7 +16,7 @@ public:
 
     virtual void request(const QJsonObject &request, Reply reply) = 0;
     virtual void subscribe() = 0;
-    virtual void runInTerminal(const QStringList &soprinhoArgs, Done done) = 0;
+    virtual void runInTerminal(const QStringList &soprinArgs, Done done) = 0;
 
 signals:
     void event(const QJsonObject &event);

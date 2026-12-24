@@ -226,7 +226,7 @@ Flickable {
                     Label {
                         Layout.fillWidth: true
                         wrapMode: Text.Wrap
-                        text: qsTr("soprinho uses the command-line tool of each agent with your own account. Pick the one that answers in the next recordings.")
+                        text: qsTr("soprin uses the command-line tool of each agent with your own account. Pick the one that answers in the next recordings.")
                         color: ui.muted
                         font.pixelSize: 12
                     }

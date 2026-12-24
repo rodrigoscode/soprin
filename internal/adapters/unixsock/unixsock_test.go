@@ -8,13 +8,13 @@ import (
 	"testing"
 	"time"
 
-	"soprinho/internal/core/api"
-	"soprinho/internal/core/events"
-	"soprinho/internal/core/hub"
+	"soprin/internal/core/api"
+	"soprin/internal/core/events"
+	"soprin/internal/core/hub"
 )
 
 func TestRoundTripAndSingleInstance(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "soprinho.sock")
+	path := filepath.Join(t.TempDir(), "soprin.sock")
 	l, err := Listen(path)
 	if err != nil {
 		t.Fatal(err)
@@ -38,7 +38,7 @@ func TestRoundTripAndSingleInstance(t *testing.T) {
 		t.Fatalf("erro do servidor tem que virar erro no cliente: %v", err)
 	}
 	if _, err := Listen(path); !errors.Is(err, ErrRunning) {
-		t.Fatalf("segundo soprinho devia receber ErrRunning, veio %v", err)
+		t.Fatalf("segundo soprin devia receber ErrRunning, veio %v", err)
 	}
 
 	cancel()
@@ -51,7 +51,7 @@ func TestRoundTripAndSingleInstance(t *testing.T) {
 }
 
 func TestStaleSocketIsReplaced(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "soprinho.sock")
+	path := filepath.Join(t.TempDir(), "soprin.sock")
 	if err := os.WriteFile(path, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +63,7 @@ func TestStaleSocketIsReplaced(t *testing.T) {
 }
 
 func TestSubscribeStreamsEvents(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "soprinho.sock")
+	path := filepath.Join(t.TempDir(), "soprin.sock")
 	l, err := Listen(path)
 	if err != nil {
 		t.Fatal(err)

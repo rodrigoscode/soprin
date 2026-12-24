@@ -9,6 +9,7 @@
 #include <QFile>
 #include <QTimer>
 #include <QUrl>
+#include <cstdio>
 #include <memory>
 
 #include "appearance.h"
@@ -20,16 +21,16 @@
 #include "translator.h"
 
 extern "C" {
-#include "libsoprinho.h"
+#include "libsoprin.h"
 }
 
 static int gui(int argc, char *argv[]) {
     QGuiApplication app(argc, argv);
-    app.setApplicationName("soprinho");
-    app.setOrganizationName("soprinho");
+    app.setApplicationName("soprin");
+    app.setOrganizationName("soprin");
     app.setApplicationVersion("0.2.0");
-    app.setDesktopFileName("soprinho");
-    app.setWindowIcon(QIcon::fromTheme("soprinho", QIcon(":/soprinho.svg")));
+    app.setDesktopFileName("soprin");
+    app.setWindowIcon(QIcon::fromTheme("soprin", QIcon(":/soprin.svg")));
     QQuickStyle::setStyle("Material");
 
     Translator translator;
@@ -38,14 +39,14 @@ static int gui(int argc, char *argv[]) {
     QSettings settings;
     Appearance appearance(&theme, &settings);
 
-    const QString demo = qEnvironmentVariable("SOPRINHO_DEMO");
+    const QString demo = qEnvironmentVariable("SOPRIN_DEMO");
     GoCore go;
     DemoCore fake(demo == "recording", translator.language());
     Core *core = &fake;
     if (demo.isEmpty()) {
         core = &go;
         if (!go.host())
-            qWarning("soprinho: could not open the recorder socket");
+            qWarning("soprin: could not open the recorder socket");
         QObject::connect(&app, &QCoreApplication::aboutToQuit, &go, &GoCore::shutdown);
     }
     Backend backend(core, &settings);
@@ -78,30 +79,43 @@ static int gui(int argc, char *argv[]) {
         });
     }
     std::unique_ptr<TourPlayer> tour;
-    if (const QString path = qEnvironmentVariable("SOPRINHO_TOUR"); !path.isEmpty()) {
+    if (const QString path = qEnvironmentVariable("SOPRIN_TOUR"); !path.isEmpty()) {
         QFile script(path);
         if (!script.open(QIODevice::ReadOnly)) {
-            qWarning("soprinho: cannot read the tour %s", qPrintable(path));
+            qWarning("soprin: cannot read the tour %s", qPrintable(path));
             return 1;
         }
         const Tour parsed = Tour::parse(QString::fromUtf8(script.readAll()));
         if (!parsed.error.isEmpty()) {
-            qWarning("soprinho: %s: %s", qPrintable(path), qPrintable(parsed.error));
+            qWarning("soprin: %s: %s", qPrintable(path), qPrintable(parsed.error));
             return 1;
         }
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
         if (!window)
             return 1;
         window->resize(1280, 800);
-        tour = std::make_unique<TourPlayer>(window, parsed, qEnvironmentVariable("SOPRINHO_FRAMES", "frames"), 20);
+        tour = std::make_unique<TourPlayer>(window, parsed, qEnvironmentVariable("SOPRIN_FRAMES", "frames"), 20);
         QObject::connect(tour.get(), &TourPlayer::finished, &app, &QCoreApplication::quit);
         QTimer::singleShot(600, tour.get(), &TourPlayer::start);
     }
     return app.exec();
 }
 
+static bool agentWouldOpenARealWindow() {
+    const bool agent = qEnvironmentVariableIsSet("AI_AGENT") || qEnvironmentVariableIsSet("CLAUDECODE");
+    const bool hidden = qEnvironmentVariable("QT_QPA_PLATFORM") == "offscreen" || qEnvironmentVariableIsSet("OMARCHY_LOOK_SCREENSHOT");
+    return agent && !hidden && qEnvironmentVariable("SOPRIN_ALLOW_WINDOW") != "1";
+}
+
 int main(int argc, char *argv[]) {
     if (argc > 1 && qstrcmp(argv[1], "open") != 0)
-        return soprinho_cli(argc, argv);
+        return soprin_cli(argc, argv);
+    if (agentWouldOpenARealWindow()) {
+        fputs("soprin: an AI agent is running this, and the window would open on the user's screen and never return.\n"
+              "  To look at it: omarchy agent look app -- ./build/soprin (or QT_QPA_PLATFORM=offscreen).\n"
+              "  To open it for the user on purpose: SOPRIN_ALLOW_WINDOW=1 uwsm-app -- soprin\n",
+              stderr);
+        return 2;
+    }
     return gui(argc, argv);
 }

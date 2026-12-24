@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"time"
 
-	"soprinho/internal/core/audio"
+	"soprin/internal/core/audio"
 )
 
 type Config struct {

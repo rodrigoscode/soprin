@@ -67,7 +67,7 @@
   "No assistant: only transcribe": "Sem assistente: só transcrever",
   "No meeting has that title.": "Nenhuma reunião com esse título.",
   "No meetings yet. Record one on the Live page.": "Nenhuma reunião ainda. Grave uma na página Ao vivo.",
-  "No terminal to open: install xdg-terminal-exec, or run soprinho %1 yourself": "Nenhum terminal para abrir: instale o xdg-terminal-exec ou rode soprinho %1 você mesmo",
+  "No terminal to open: install xdg-terminal-exec, or run soprin %1 yourself": "Nenhum terminal para abrir: instale o xdg-terminal-exec ou rode soprin %1 você mesmo",
   "Not installed": "Não instalado",
   "Nothing matches the search.": "Nada corresponde à busca.",
   "Omarchy theme": "Tema do Omarchy",
@@ -95,7 +95,7 @@
   "Shorter shows text sooner, but cuts more sentences in half.": "Menor mostra o texto antes, mas corta mais frases ao meio.",
   "Show or hide the shortcuts": "Mostrar ou esconder os atalhos",
   "Sign in": "Entrar",
-  "Sign in once in the terminal; soprinho reuses the CLI's own login.": "Entre uma vez pelo terminal; o soprinho reaproveita o login da própria CLI.",
+  "Sign in once in the terminal; soprin reuses the CLI's own login.": "Entre uma vez pelo terminal; o soprin reaproveita o login da própria CLI.",
   "Sign out": "Sair",
   "Signed in": "Conectado",
   "Signed out": "Desconectado",
@@ -120,6 +120,6 @@
   "When someone in the call asks something, a suggestion shows up at once. Off: only when you press A.": "Quando alguém na conversa pergunta algo, a sugestão aparece na hora. Desligado: só quando você aperta A.",
   "You": "Você",
   "You · microphone": "Você · microfone",
-  "soprinho uses the command-line tool of each agent with your own account. Pick the one that answers in the next recordings.": "O soprinho usa a ferramenta de linha de comando de cada agente com a sua própria conta. Escolha qual responde nas próximas gravações.",
+  "soprin uses the command-line tool of each agent with your own account. Pick the one that answers in the next recordings.": "O soprin usa a ferramenta de linha de comando de cada agente com a sua própria conta. Escolha qual responde nas próximas gravações.",
   "● Recording · %1": "● Gravando · %1"
 }

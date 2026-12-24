@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"soprinho/internal/core/events"
+	"soprin/internal/core/events"
 )
 
 func TestDirName(t *testing.T) {

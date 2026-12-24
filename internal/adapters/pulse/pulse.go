@@ -8,7 +8,7 @@ import (
 	"os/exec"
 	"strconv"
 
-	"soprinho/internal/core/audio"
+	"soprin/internal/core/audio"
 )
 
 const (

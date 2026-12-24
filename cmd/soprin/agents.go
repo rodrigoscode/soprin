@@ -11,13 +11,13 @@ import (
 	"sync"
 	"time"
 
-	"soprinho/internal/adapters/claude"
-	"soprinho/internal/adapters/codex"
-	"soprinho/internal/adapters/copilot"
-	"soprinho/internal/adapters/grok"
-	"soprinho/internal/adapters/omarchy"
-	"soprinho/internal/core/agent"
-	"soprinho/internal/core/api"
+	"soprin/internal/adapters/claude"
+	"soprin/internal/adapters/codex"
+	"soprin/internal/adapters/copilot"
+	"soprin/internal/adapters/grok"
+	"soprin/internal/adapters/omarchy"
+	"soprin/internal/core/agent"
+	"soprin/internal/core/api"
 )
 
 var agentNames = []string{"claude", "codex", "copilot", "grok"}
@@ -49,13 +49,13 @@ func readyProvider(name, model string) (agent.Provider, error) {
 	defer cancel()
 	st, err := p.Status(ctx)
 	if errors.Is(err, agent.ErrNotInstalled) {
-		return nil, fmt.Errorf("%w: instale com soprinho agents install %s", err, name)
+		return nil, fmt.Errorf("%w: instale com soprin agents install %s", err, name)
 	}
 	if err != nil {
 		return nil, err
 	}
 	if !st.LoggedIn {
-		return nil, fmt.Errorf("%s sem login: entre pelas Configurações da janela ou rode soprinho agents login %s", agentLabels[name], name)
+		return nil, fmt.Errorf("%s sem login: entre pelas Configurações da janela ou rode soprin agents login %s", agentLabels[name], name)
 	}
 	return p, nil
 }
@@ -103,13 +103,13 @@ func agents(args []string) error {
 		for _, a := range agentInfos(ctx) {
 			switch {
 			case !a.Installed:
-				fmt.Printf("%-8s ✕ não instalado: soprinho agents install %s\n", a.Name, a.Name)
+				fmt.Printf("%-8s ✕ não instalado: soprin agents install %s\n", a.Name, a.Name)
 			case a.Error != "":
 				fmt.Printf("%-8s ? %s\n", a.Name, a.Error)
 			case a.LoggedIn:
 				fmt.Printf("%-8s ● conectado (%s)\n", a.Name, a.Detail)
 			default:
-				fmt.Printf("%-8s ○ desconectado: soprinho agents login %s\n", a.Name, a.Name)
+				fmt.Printf("%-8s ○ desconectado: soprin agents login %s\n", a.Name, a.Name)
 			}
 		}
 		return nil
@@ -120,7 +120,7 @@ func agents(args []string) error {
 		return err
 	}
 	if fs.NArg() != 1 {
-		return errors.New("uso: soprinho agents [login|logout|install] [-wait] NOME")
+		return errors.New("uso: soprin agents [login|logout|install] [-wait] NOME")
 	}
 	name := fs.Arg(0)
 	p, err := provider(name, "")
@@ -147,7 +147,7 @@ func agents(args []string) error {
 
 func install(ctx context.Context, name string) error {
 	if !installable() {
-		return fmt.Errorf("instale a CLI do %s pelo site oficial e rode soprinho agents login %s", agentLabels[name], name)
+		return fmt.Errorf("instale a CLI do %s pelo site oficial e rode soprin agents login %s", agentLabels[name], name)
 	}
 	return omarchy.New().Install(ctx, name, agent.Terminal{In: os.Stdin, Out: os.Stdout})
 }
@@ -156,7 +156,7 @@ func pause(err error) {
 	if err != nil {
 		fmt.Println("\nNão deu certo:", err)
 	} else {
-		fmt.Println("\nPronto. Pode voltar para o soprinho.")
+		fmt.Println("\nPronto. Pode voltar para o soprin.")
 	}
 	fmt.Print("Aperte Enter para fechar esta janela.")
 	_, _ = bufio.NewReader(os.Stdin).ReadString('\n')

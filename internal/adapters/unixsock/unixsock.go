@@ -10,12 +10,12 @@ import (
 	"os"
 	"sync"
 
-	"soprinho/internal/core/api"
-	"soprinho/internal/core/events"
+	"soprin/internal/core/api"
+	"soprin/internal/core/events"
 )
 
 var (
-	ErrRunning    = errors.New("já tem uma reunião gravando; use soprinho stop")
+	ErrRunning    = errors.New("já tem uma reunião gravando; use soprin stop")
 	ErrNotRunning = errors.New("nenhuma reunião gravando")
 )
 
@@ -85,7 +85,7 @@ func Call(ctx context.Context, path string, req api.Request) (api.Response, erro
 	}
 	var resp api.Response
 	if err := json.NewDecoder(conn).Decode(&resp); err != nil {
-		return api.Response{}, fmt.Errorf("resposta do soprinho: %w", err)
+		return api.Response{}, fmt.Errorf("resposta do soprin: %w", err)
 	}
 	if !resp.OK {
 		return resp, errors.New(resp.Error)

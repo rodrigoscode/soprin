@@ -13,9 +13,9 @@ import (
 	"sync"
 	"time"
 
-	"soprinho/internal/core/api"
-	"soprinho/internal/core/audio"
-	"soprinho/internal/core/events"
+	"soprin/internal/core/api"
+	"soprin/internal/core/audio"
+	"soprin/internal/core/events"
 )
 
 type Store struct {

@@ -180,8 +180,8 @@ public:
         QTimer::singleShot(0, this, [reply, r] { reply(r); });
     }
     void subscribe() override {}
-    void runInTerminal(const QStringList &soprinhoArgs, Done done) override {
-        terminal = soprinhoArgs;
+    void runInTerminal(const QStringList &soprinArgs, Done done) override {
+        terminal = soprinArgs;
         finishTerminal = done;
     }
     void send(const QJsonObject &e) { emit event(e); }
@@ -203,7 +203,7 @@ QJsonObject utterance(const char *speaker, const char *label, const char *text, 
 
 }
 
-class SoprinhoTests : public QObject {
+class SoprinTests : public QObject {
     Q_OBJECT
 
 private slots:
@@ -401,7 +401,7 @@ private slots:
         QSettings settings(dir.filePath("s.ini"), QSettings::IniFormat);
         FakeCore core;
         Backend backend(&core, &settings);
-        core.send({{"type", "soprinho.connected"}});
+        core.send({{"type", "soprin.connected"}});
         QVERIFY(backend.connected());
         core.send({{"type", "meeting.start"}, {"at", "2026-12-24T10:00:00Z"}, {"meeting", QJsonObject{{"title", "1:1"}, {"dir", "/r/1"}}}});
         QVERIFY(backend.recording());
@@ -424,7 +424,7 @@ private slots:
         core.send({{"type", "meeting.stop"}});
         QVERIFY(!backend.recording());
         QCOMPARE(core.commands(), QStringList{"meetings"});
-        core.send({{"type", "soprinho.disconnected"}});
+        core.send({{"type", "soprin.disconnected"}});
         QVERIFY(!backend.connected());
     }
 
@@ -823,5 +823,5 @@ private slots:
     }
 };
 
-QTEST_MAIN(SoprinhoTests)
-#include "soprinho_tests.moc"
+QTEST_MAIN(SoprinTests)
+#include "soprin_tests.moc"

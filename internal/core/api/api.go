@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"soprinho/internal/core/events"
+	"soprin/internal/core/events"
 )
 
 const Version = 1

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"soprinho/internal/core/events"
+	"soprin/internal/core/events"
 )
 
 type tailPrinter struct {

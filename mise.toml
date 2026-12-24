@@ -19,7 +19,7 @@ run = [
 run = "golangci-lint fmt ./..."
 
 [tasks.build]
-description = "Um binário só (build/soprinho): interface, CLI e gravador"
+description = "Um binário só (build/soprin): interface, CLI e gravador"
 run = "bin/build"
 
 [tasks.install]

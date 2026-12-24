@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"soprinho/internal/clock"
-	"soprinho/internal/core/agent"
-	"soprinho/internal/core/events"
+	"soprin/internal/clock"
+	"soprin/internal/core/agent"
+	"soprin/internal/core/events"
 )
 
 type fakeAgent struct {

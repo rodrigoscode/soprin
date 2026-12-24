@@ -317,7 +317,7 @@ void Backend::setRecording(bool on, const QString &title, const QString &dir, co
 
 void Backend::onEvent(const QJsonObject &e) {
     const QString type = e["type"].toString();
-    if (type == "soprinho.connected") {
+    if (type == "soprin.connected") {
         m_connected = true;
         emit connectedChanged();
         syncStatus();
@@ -325,7 +325,7 @@ void Backend::onEvent(const QJsonObject &e) {
         refreshAgents();
         return;
     }
-    if (type == "soprinho.disconnected") {
+    if (type == "soprin.disconnected") {
         m_connected = false;
         emit connectedChanged();
         if (m_recording)

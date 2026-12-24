@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	"soprinho/internal/core/audio"
+	"soprin/internal/core/audio"
 )
 
 func PCMToOpus(ctx context.Context, pcm, ogg string) error {

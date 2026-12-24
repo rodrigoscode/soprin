@@ -19,7 +19,7 @@
         <file alias="SourceChip.qml">SourceChip.qml</file>
         <file alias="StatPill.qml">StatPill.qml</file>
         <file alias="TranscriptBubble.qml">TranscriptBubble.qml</file>
-        <file alias="soprinho.svg">../share/soprinho.svg</file>
+        <file alias="soprin.svg">../share/soprin.svg</file>
         <file alias="i18n/en.json">i18n/en.json</file>
         <file alias="i18n/pt-BR.json">i18n/pt-BR.json</file>
     </qresource>

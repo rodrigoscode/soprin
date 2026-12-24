@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"soprinho/internal/core/events"
+	"soprin/internal/core/events"
 )
 
 var at = time.Unix(0, 0)

@@ -6,7 +6,7 @@ import (
 	"os/exec"
 	"strings"
 
-	"soprinho/internal/core/agent"
+	"soprin/internal/core/agent"
 )
 
 func Require(bin string) error {

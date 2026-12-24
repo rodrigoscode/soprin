@@ -4,7 +4,7 @@ import (
 	"context"
 	"sync"
 
-	"soprinho/internal/core/events"
+	"soprin/internal/core/events"
 )
 
 type Hub struct {

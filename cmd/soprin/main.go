@@ -16,25 +16,25 @@ import (
 	"syscall"
 	"time"
 
-	"soprinho/internal/adapters/unixsock"
-	"soprinho/internal/clock"
-	"soprinho/internal/core/api"
-	"soprinho/internal/core/assist"
-	"soprinho/internal/core/events"
-	"soprinho/internal/core/vad"
+	"soprin/internal/adapters/unixsock"
+	"soprin/internal/clock"
+	"soprin/internal/core/api"
+	"soprin/internal/core/assist"
+	"soprin/internal/core/events"
+	"soprin/internal/core/vad"
 )
 
 const usageText = `uso:
-  soprinho                       abre o app (no binário com interface)
-  soprinho start  [-title NOME] [-mode reuniao|entrevista] [-agent claude|codex|copilot|grok|nenhum]
+  soprin                       abre o app (no binário com interface)
+  soprin start  [-title NOME] [-mode reuniao|entrevista] [-agent claude|codex|copilot|grok|nenhum]
              [-model M] [-auto=false] [-profile arq1,arq2] [-pause 500ms] [-max-chunk 10s]
              [-mic DEV] [-system DEV] [-no-system]
-  soprinho replay [mesmas opções] [-realtime] ARQUIVO   roda o fluxo inteiro sobre uma gravação
-  soprinho daemon                fica aberto sem janela, esperando start/stop
-  soprinho stop | status | tail [-json]
-  soprinho answer [ID]           responde a última pergunta detectada, ou a de número ID (ligue num atalho)
-  soprinho ask TEXTO             pergunta livre sobre a reunião
-  soprinho agents [status | login|logout|install [-wait] NOME]`
+  soprin replay [mesmas opções] [-realtime] ARQUIVO   roda o fluxo inteiro sobre uma gravação
+  soprin daemon                fica aberto sem janela, esperando start/stop
+  soprin stop | status | tail [-json]
+  soprin answer [ID]           responde a última pergunta detectada, ou a de número ID (ligue num atalho)
+  soprin ask TEXTO             pergunta livre sobre a reunião
+  soprin agents [status | login|logout|install [-wait] NOME]`
 
 func main() { os.Exit(cli(os.Args[1:])) }
 
@@ -48,7 +48,7 @@ func cli(args []string) int {
 		return 2
 	}
 	if err := cmds[args[0]](args[1:]); err != nil {
-		fmt.Fprintln(os.Stderr, "soprinho:", err)
+		fmt.Fprintln(os.Stderr, "soprin:", err)
 		return 1
 	}
 	return 0
@@ -56,16 +56,16 @@ func cli(args []string) int {
 
 func runtimeDir() string {
 	if d := os.Getenv("XDG_RUNTIME_DIR"); d != "" {
-		return filepath.Join(d, "soprinho")
+		return filepath.Join(d, "soprin")
 	}
-	return filepath.Join(os.TempDir(), "soprinho")
+	return filepath.Join(os.TempDir(), "soprin")
 }
 
 func statusPath() string { return filepath.Join(runtimeDir(), "status.json") }
-func sockPath() string   { return filepath.Join(runtimeDir(), "soprinho.sock") }
+func sockPath() string   { return filepath.Join(runtimeDir(), "soprin.sock") }
 
 func baseDir() (string, error) {
-	if d := os.Getenv("SOPRINHO_DIR"); d != "" {
+	if d := os.Getenv("SOPRIN_DIR"); d != "" {
 		return d, nil
 	}
 	home, err := os.UserHomeDir()
@@ -84,7 +84,7 @@ func startFlags(fs *flag.FlagSet) func() api.StartOptions {
 	fs.StringVar(&o.Agent, "agent", "claude", "agente de IA: "+strings.Join(agentNames, ", ")+" ou nenhum")
 	fs.StringVar(&o.Model, "model", "", "modelo do agente (ex.: haiku, mais rápido)")
 	fs.StringVar(&profile, "profile", "", "arquivos com seu contexto (currículo, vaga), separados por vírgula")
-	fs.BoolVar(&auto, "auto", true, "responde sozinho a cada pergunta; false = só no soprinho answer")
+	fs.BoolVar(&auto, "auto", true, "responde sozinho a cada pergunta; false = só no soprin answer")
 	return func() api.StartOptions {
 		o.Manual = !auto
 		o.PauseMS, o.MaxChunkMS = int(pause.Milliseconds()), int(maxChunk.Milliseconds())
@@ -130,7 +130,7 @@ func replay(args []string) error {
 func record(o api.StartOptions) (err error) {
 	r, err := call(api.Request{Cmd: api.CmdStart, Start: &o}, 30*time.Second)
 	if err == nil {
-		fmt.Fprintf(os.Stderr, "gravando no soprinho que já está aberto, em %s. soprinho stop para parar\n", r.Status.Dir)
+		fmt.Fprintf(os.Stderr, "gravando no soprin que já está aberto, em %s. soprin stop para parar\n", r.Status.Dir)
 		return nil
 	}
 	if !errors.Is(err, unixsock.ErrNotRunning) {
@@ -147,7 +147,7 @@ func record(o api.StartOptions) (err error) {
 		return err
 	}
 	st := rec.sess.Status()
-	fmt.Fprintf(os.Stderr, "gravando em %s. Ctrl+C ou soprinho stop para parar\n", st.Dir)
+	fmt.Fprintf(os.Stderr, "gravando em %s. Ctrl+C ou soprin stop para parar\n", st.Dir)
 	sigCtx, stopSig := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stopSig()
 	go func() {
@@ -165,7 +165,7 @@ func daemon([]string) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, serve.stop()) }()
-	fmt.Fprintf(os.Stderr, "soprinho esperando em %s (Ctrl+C para sair)\n", sockPath())
+	fmt.Fprintf(os.Stderr, "soprin esperando em %s (Ctrl+C para sair)\n", sockPath())
 	sigCtx, stopSig := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stopSig()
 	<-sigCtx.Done()
@@ -263,7 +263,7 @@ func answer(args []string) error {
 func ask(args []string) error {
 	text := strings.TrimSpace(strings.Join(args, " "))
 	if text == "" {
-		return errors.New("uso: soprinho ask TEXTO")
+		return errors.New("uso: soprin ask TEXTO")
 	}
 	r, err := call(api.Request{Cmd: api.CmdAsk, Text: text}, 2*time.Minute)
 	if err != nil {

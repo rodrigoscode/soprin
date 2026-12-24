@@ -11,7 +11,7 @@ ApplicationWindow {
     minimumWidth: 900
     minimumHeight: 580
     visible: true
-    title: backend.recording ? qsTr("● Recording · %1").arg(backend.title) : "Soprinho"
+    title: backend.recording ? qsTr("● Recording · %1").arg(backend.title) : "Soprin"
     color: ui.bg
 
     Material.theme: ui.light ? Material.Light : Material.Dark
@@ -132,7 +132,7 @@ ApplicationWindow {
                         }
                         ColumnLayout {
                             spacing: 0
-                            Label { text: "Soprinho"; font.pixelSize: 15; font.weight: Font.Bold; color: ui.text }
+                            Label { text: "Soprin"; font.pixelSize: 15; font.weight: Font.Bold; color: ui.text }
                             Label { text: qsTr("Meeting assistant"); font.pixelSize: 11; color: ui.faint }
                         }
                     }

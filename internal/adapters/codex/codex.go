@@ -9,8 +9,8 @@ import (
 	"os/exec"
 	"strings"
 
-	"soprinho/internal/adapters/agentcli"
-	"soprinho/internal/core/agent"
+	"soprin/internal/adapters/agentcli"
+	"soprin/internal/core/agent"
 )
 
 type Client struct {
@@ -25,7 +25,7 @@ var _ agent.Provider = (*Client)(nil)
 func (c *Client) Name() string { return "codex" }
 
 func (c *Client) Ask(ctx context.Context, p agent.Prompt) (string, error) {
-	f, err := os.CreateTemp("", "soprinho-codex-*.txt")
+	f, err := os.CreateTemp("", "soprin-codex-*.txt")
 	if err != nil {
 		return "", err
 	}

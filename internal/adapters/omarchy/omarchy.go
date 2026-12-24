@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"os/exec"
 
-	"soprinho/internal/core/agent"
+	"soprin/internal/core/agent"
 )
 
 type Installer struct{ Bin string }

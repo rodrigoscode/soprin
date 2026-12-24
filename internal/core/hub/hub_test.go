@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"soprinho/internal/core/events"
+	"soprin/internal/core/events"
 )
 
 func ev(t events.Type) events.Event { return events.Event{Type: t, At: time.Unix(0, 0)} }

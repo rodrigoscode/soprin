@@ -1,11 +1,11 @@
 [Desktop Entry]
 Type=Application
-Name=Soprinho
+Name=Soprin
 Comment=Live meeting transcript, sentence by sentence
 Comment[pt_BR]=Transcrição de reuniões ao vivo, frase a frase
-Exec=soprinho
-Icon=soprinho
+Exec=soprin
+Icon=soprin
 Terminal=false
 Categories=AudioVideo;Audio;
 Keywords=meeting;transcript;superwhisper;reunião;transcrição;
-StartupWMClass=soprinho
+StartupWMClass=soprin
