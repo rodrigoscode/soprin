@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -euo pipefail
+d="$FAKE_DIR"
+case "$1" in
+  exec)
+    printf '%s\n' "$@" > "$d/args"
+    out=""
+    while [ $# -gt 0 ]; do
+      if [ "$1" = "-o" ]; then out="$2"; shift; fi
+      shift
+    done
+    cat > "$d/stdin"
+    echo "thinking... tokens used: 42"
+    if [ -f "$d/fail" ]; then echo "stream error: unauthorized" >&2; exit 1; fi
+    echo " resposta do codex " > "$out" ;;
+  login)
+    if [ "${2:-}" = "status" ]; then
+      if [ -f "$d/logged" ]; then echo "Logged in using ChatGPT"; else echo "Not logged in"; exit 1; fi
+    fi ;;
+  logout) rm -f "$d/logged" ;;
+  *) exit 2 ;;
+esac

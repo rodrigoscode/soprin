@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# WHY: one script for CI and for a local run in a clean Arch container, so the two never drift.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+pacman -Syu --noconfirm --needed base-devel cmake git mise qt6-base qt6-declarative qt6-svg ttf-dejavu
+git config --global --add safe.directory "$PWD"
+mise trust --yes
+mise install
+mise run check

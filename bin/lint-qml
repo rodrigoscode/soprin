@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+qmllint=/usr/lib/qt6/bin/qmllint
+# WHY: Qt.application.layoutDirection works at run time, but qmllint does not know it; the Omarchy app template has the same warning.
+known='Member "layoutDirection" not found on type "QQmlApplication"'
+full=$("$qmllint" --unqualified disable src/*.qml 2>&1 || true)
+unclipped=$(awk '
+  match($0, /^[[:space:]]*(ListView|GridView|Flickable)[[:space:]]*\{/) { if (!open) { open = 1; depth = 0; clipped = 0; where = FILENAME ":" FNR } }
+  open {
+    line = $0
+    if (depth == 1 && line ~ /^[[:space:]]*clip:[[:space:]]*true/) clipped = 1
+    depth += gsub(/\{/, "{", line) - gsub(/\}/, "}", line)
+    if (depth == 0) { if (!clipped) print where; open = 0 }
+  }
+' src/*.qml)
+if [ -n "$unclipped" ]; then
+  echo "ListView, GridView e Flickable sem 'clip: true' desenham o conteúdo rolado por cima do que está em volta (o campo de pergunta, o cabeçalho). Ponha 'clip: true' em:"
+  echo "$unclipped"
+  exit 1
+fi
+if grep -E '^(Warning|Error)' <<<"$full" | grep -vF "$known" >/dev/null; then
+  echo "qmllint achou problemas no QML (propriedade que não existe só aparece quando o arquivo carrega):"
+  echo "$full"
+  exit 1
+fi

@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+dir="$FAKE_SW_DIR"
+case "$1" in
+  transcribe) printf '{"ok":true,"session_id":%s}\n' "$(cat "$dir/sid")" ;;
+  read)
+    n=$(( $(cat "$dir/reads" 2>/dev/null || echo 0) + 1 ))
+    echo "$n" > "$dir/reads"
+    if [ -f "$dir/read_$n" ]; then cat "$dir/read_$n"; else cat "$dir/read_last"; fi ;;
+  *) exit 2 ;;
+esac

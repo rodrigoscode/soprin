@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -euo pipefail
+d="$FAKE_DIR"
+if [ "$1" = "-p" ]; then
+  printf '%s\n' "$@" > "$d/args"
+  cat > "$d/stdin"
+  if [ -f "$d/fail" ]; then echo "Not logged in" >&2; exit 1; fi
+  echo "  - use **id único**  "
+  exit 0
+fi
+case "$1 $2" in
+  "auth status") cat "$d/status"; [ -f "$d/status_exit" ] && exit 1; exit 0 ;;
+  "auth logout") touch "$d/logged_out" ;;
+  "auth login") echo "abra o navegador" ;;
+  *) exit 2 ;;
+esac

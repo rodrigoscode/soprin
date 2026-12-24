@@ -1,0 +1,54 @@
+version: "2"
+
+linters:
+  default: standard
+  enable: [depguard, forbidigo, errorlint, bodyclose, unconvert, nolintlint]
+  settings:
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+    depguard:
+      rules:
+        mundo-externo-so-em-adapters:
+          files: ["$all", "!**/internal/adapters/**"]
+          deny:
+            - pkg: os/exec
+              desc: "Processos externos (superwhisper, parecord, ffmpeg, claude, codex) só em internal/adapters/<ferramenta>. Crie/estenda um adapter atrás de uma porta do núcleo (audio.Source, transcriber.Transcriber, agent.Agent)."
+            - pkg: net
+              desc: "Rede e sockets só em internal/adapters (ex.: internal/adapters/unixsock). O núcleo descreve o protocolo em internal/core/api."
+        especifico-de-so-so-em-adapters:
+          files: ["$all", "!**/internal/adapters/**", "!**/cmd/soprinho/**"]
+          deny:
+            - pkg: syscall
+              desc: "Código de um sistema só (syscall) quebra o build do Windows/macOS. Ponha num adapter com sufixo _linux.go/_windows.go; o mise run check compila para os três."
+            - pkg: golang.org/x/sys
+              desc: "Código de um sistema só: ponha num adapter com sufixo _linux.go/_windows.go."
+        nucleo-sem-io:
+          files: ["**/internal/core/**"]
+          deny:
+            - pkg: os
+              desc: "O núcleo (internal/core) não toca disco nem ambiente: receba uma porta (meeting.Store, events.Sink) e implemente em internal/adapters."
+            - pkg: soprinho/internal/adapters
+              desc: "O núcleo depende de portas (interfaces em internal/core), não de adapters. Quem liga os adapters reais é cmd/soprinho."
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: '^time\.Now$'
+          msg: "Não leia o relógio direto: receba um clock.Clock (clock.Real em produção, clock.NewFake nos testes)."
+        - pattern: '^time\.Sleep$'
+          msg: "Sleep não é cancelável nem testável: use clk.Sleep(ctx, d) de internal/clock."
+        - pattern: '^fmt\.Print(f|ln)?$'
+          msg: "Só os comandos em cmd/ escrevem em stdout (é o contrato da CLI). No resto, retorne erro ou emita um events.Event."
+        - pattern: '^os\.Exit$'
+          msg: "Só main (cmd/) encerra o processo. Retorne o erro."
+  exclusions:
+    rules:
+      - path: internal/clock/
+        linters: [forbidigo]
+        text: "time\\.(Now|Sleep)"
+      - path: cmd/
+        linters: [forbidigo]
+        text: "fmt\\.Print|os\\.Exit"
+
+formatters:
+  enable: [gofmt, goimports]

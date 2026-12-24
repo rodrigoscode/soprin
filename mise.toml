@@ -1,0 +1,32 @@
+[tools]
+go = "1.25"
+golangci-lint = "latest"
+
+[tasks.check]
+description = "Tudo que precisa passar antes de commitar (o hook de pre-commit roda isto)"
+run = [
+  "test -z \"$(gofmt -l .)\" || (echo 'gofmt: rode mise run fmt' && gofmt -l . && exit 1)",
+  "go vet ./...",
+  "golangci-lint run ./...",
+  "go run ./cmd/commentpolicy .",
+  "GOOS=windows go build ./... && GOOS=darwin go build ./...",
+  "go test -race -timeout 2m ./...",
+  "bin/lint-qml",
+  "bin/test",
+]
+
+[tasks.fmt]
+run = "golangci-lint fmt ./..."
+
+[tasks.build]
+description = "Um binário só (build/soprinho): interface, CLI e gravador"
+run = "bin/build"
+
+[tasks.install]
+description = "Instala em ~/.local: binário, atalho no menu de apps e ícone"
+depends = ["build"]
+run = "cmake --install build --prefix ~/.local"
+
+[tasks.setup]
+description = "Liga os hooks do repositório"
+run = "git config core.hooksPath .githooks"

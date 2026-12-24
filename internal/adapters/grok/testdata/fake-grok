@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+set -euo pipefail
+d="$FAKE_DIR"
+if [ "$1" = "-p" ]; then
+  printf '%s\n' "$@" > "$d/args"
+  if [ -f "$d/fail" ]; then echo "run grok login or set XAI_API_KEY" >&2; exit 1; fi
+  echo "  - cite o **rollback**  "
+  exit 0
+fi
+case "$1" in
+  login) echo "abra o navegador" ;;
+  logout) touch "$d/logged_out" ;;
+  *) exit 2 ;;
+esac

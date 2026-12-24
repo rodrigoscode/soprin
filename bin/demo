@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+languages=("$@")
+[ ${#languages[@]} -gt 0 ] || languages=(en pt-BR)
+
+bin/build >/dev/null
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+for language in "${languages[@]}"; do
+  tour="docs/demo.$language.tour"
+  [ -f "$tour" ] || { echo "falta o roteiro $tour" >&2; exit 1; }
+  name=docs/demo
+  [ "$language" = en ] || name="docs/demo.$language"
+  home="$work/$language/home"
+  frames="$work/$language/frames"
+  mkdir -p "$home/.config/omarchy"
+  echo "$language" >"$home/.config/omarchy/language"
+
+  HOME="$home" XDG_CONFIG_HOME="$home/.config" QT_QPA_PLATFORM=offscreen \
+    SOPRINHO_DEMO=idle SOPRINHO_TOUR="$tour" SOPRINHO_FRAMES="$frames" ./build/soprinho
+
+  ffmpeg -loglevel error -y -f concat -i "$frames/frames.txt" \
+    -vf "fps=12,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle" \
+    "$name.gif"
+  ffmpeg -loglevel error -y -f concat -i "$frames/frames.txt" \
+    -vf "fps=30,format=yuv420p" -c:v libx264 -crf 24 -movflags +faststart "$name.mp4"
+  ls -lh "$name.gif" "$name.mp4"
+done

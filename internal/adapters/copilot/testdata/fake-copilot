@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+set -euo pipefail
+d="$FAKE_DIR"
+if [ "$1" = "-p" ]; then
+  printf '%s\n' "$@" > "$d/args"
+  pwd > "$d/cwd"
+  if [ -f "$d/fail" ]; then echo "No authentication information found" >&2; exit 1; fi
+  echo "  - fale do **prazo**  "
+  exit 0
+fi
+case "$1" in
+  login) echo "abra github.com/login/device" ;;
+  *) exit 2 ;;
+esac

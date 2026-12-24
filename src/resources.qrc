@@ -1,0 +1,26 @@
+<RCC>
+    <qresource prefix="/">
+        <file alias="fmt.js">fmt.js</file>
+        <file alias="AgentPicker.qml">AgentPicker.qml</file>
+        <file alias="AgentRow.qml">AgentRow.qml</file>
+        <file alias="AssistantCard.qml">AssistantCard.qml</file>
+        <file alias="AssistantPanel.qml">AssistantPanel.qml</file>
+        <file alias="ModeChip.qml">ModeChip.qml</file>
+        <file alias="Glyph.qml">Glyph.qml</file>
+        <file alias="HistoryPage.qml">HistoryPage.qml</file>
+        <file alias="IconButton.qml">IconButton.qml</file>
+        <file alias="LevelMeter.qml">LevelMeter.qml</file>
+        <file alias="LivePage.qml">LivePage.qml</file>
+        <file alias="Main.qml">Main.qml</file>
+        <file alias="NavItem.qml">NavItem.qml</file>
+        <file alias="RecordOrb.qml">RecordOrb.qml</file>
+        <file alias="FindField.qml">FindField.qml</file>
+        <file alias="SettingsPage.qml">SettingsPage.qml</file>
+        <file alias="SourceChip.qml">SourceChip.qml</file>
+        <file alias="StatPill.qml">StatPill.qml</file>
+        <file alias="TranscriptBubble.qml">TranscriptBubble.qml</file>
+        <file alias="soprinho.svg">../share/soprinho.svg</file>
+        <file alias="i18n/en.json">i18n/en.json</file>
+        <file alias="i18n/pt-BR.json">i18n/pt-BR.json</file>
+    </qresource>
+</RCC>
