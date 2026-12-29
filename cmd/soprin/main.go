@@ -27,21 +27,31 @@ import (
 const usageText = `uso:
   soprin                       abre o app (no binário com interface)
   soprin start  [-title NOME] [-mode reuniao|entrevista] [-agent claude|codex|copilot|grok|nenhum]
-             [-model M] [-auto=false] [-profile arq1,arq2] [-pause 500ms] [-max-chunk 10s]
-             [-mic DEV] [-system DEV] [-no-system]
+             [-model M] [-auto=false] [-profile arq1,arq2] [-context TEXTO | -context-file ARQ] [-pause 500ms] [-max-chunk 10s]
+             [-template MODELO] [-no-notes] [-no-voices] [-mic DEV] [-system DEV] [-no-system]
   soprin replay [mesmas opções] [-realtime] ARQUIVO   roda o fluxo inteiro sobre uma gravação
   soprin daemon                fica aberto sem janela, esperando start/stop
   soprin stop | status | tail [-json]
   soprin answer [ID]           responde a última pergunta detectada, ou a de número ID (ligue num atalho)
-  soprin ask TEXTO             pergunta livre sobre a reunião
-  soprin agents [status | login|logout|install [-wait] NOME]`
+  soprin ask [-historico] TEXTO   pergunta livre sobre a reunião, ou com -historico sobre todas as já gravadas
+  soprin notas [-template MODELO] [-agent A] [PASTA]   (re)escreve as notas da reunião (padrão: a última)
+  soprin modelos               lista os modelos de notas (os seus ficam em ~/.config/soprin/modelos/*.md)
+  soprin mini                  mostra ou esconde a janela compacta (ligue num atalho)
+  soprin mcp                   servidor MCP (stdio) com suas reuniões, para Claude Code e outros agentes
+  soprin vozes [baixar | esquecer | testar PASTA]   separa as vozes de Outros em Pessoa 1, Pessoa 2… (modelo local)
+  soprin flow importar [PASTA]  traz o resumo e a transcrição revisada do Wispr Flow (padrão: a última reunião)
+  soprin nomear [-dir PASTA] p1 [NOME]   dá nome a uma pessoa (e lembra a voz dela nas próximas reuniões)
+  soprin agents [status | models [NOME] | login|logout|install [-wait] NOME]
+  soprin avaliar [-agent A] [-model M] [-mode reuniao|entrevista]   mede o acerto na detecção de perguntas`
 
 func main() { os.Exit(cli(os.Args[1:])) }
 
 func cli(args []string) int {
 	cmds := map[string]func([]string) error{
 		"start": start, "replay": replay, "daemon": daemon, "stop": stop, "status": status, "tail": tail,
-		"answer": answer, "ask": ask, "agents": agents,
+		"answer": answer, "ask": ask, "agents": agents, "avaliar": avaliar,
+		"notas": notas, "modelos": modelos, "mini": mini, "mcp": mcpServe,
+		"vozes": vozes, "nomear": nomear, "flow": flowCmd,
 	}
 	if len(args) == 0 || cmds[args[0]] == nil {
 		fmt.Fprintln(os.Stderr, usageText)
@@ -72,26 +82,38 @@ func baseDir() (string, error) {
 	return filepath.Join(home, "Reunioes"), err
 }
 
-func startFlags(fs *flag.FlagSet) func() api.StartOptions {
+func startFlags(fs *flag.FlagSet) func() (api.StartOptions, error) {
 	var o api.StartOptions
 	var auto bool
-	var profile string
+	var profile, contextFile string
 	d := vad.DefaultConfig()
 	pause, maxChunk := fs.Duration("pause", d.SilenceEnd, "pausa que fecha uma frase; menor = texto mais rápido, mais frases cortadas"),
 		fs.Duration("max-chunk", d.MaxChunk, "fala contínua é cortada neste tempo; menor = aparece antes, risco de cortar palavra")
 	fs.StringVar(&o.Title, "title", "", "nome da reunião")
 	fs.StringVar(&o.Mode, "mode", string(assist.Meeting), "reuniao ou entrevista")
 	fs.StringVar(&o.Agent, "agent", "claude", "agente de IA: "+strings.Join(agentNames, ", ")+" ou nenhum")
-	fs.StringVar(&o.Model, "model", "", "modelo do agente (ex.: haiku, mais rápido)")
+	fs.StringVar(&o.Model, "model", "", "modelo do agente; vazio = o recomendado para tempo real (veja soprin agents models)")
 	fs.StringVar(&profile, "profile", "", "arquivos com seu contexto (currículo, vaga), separados por vírgula")
+	fs.StringVar(&o.Context, "context", "", "contexto desta reunião para o agente: pauta, participantes, anotações")
+	fs.StringVar(&contextFile, "context-file", "", "arquivo com o contexto desta reunião (somado ao -context)")
+	fs.StringVar(&o.Template, "template", "", "modelo das notas escritas ao parar (soprin modelos); vazio = o do modo")
+	fs.BoolVar(&o.NoNotes, "no-notes", false, "não escreve as notas ao parar")
+	fs.BoolVar(&o.NoVoices, "no-voices", false, "não separa as vozes de Outros em Pessoa 1, Pessoa 2…")
 	fs.BoolVar(&auto, "auto", true, "responde sozinho a cada pergunta; false = só no soprin answer")
-	return func() api.StartOptions {
+	return func() (api.StartOptions, error) {
 		o.Manual = !auto
 		o.PauseMS, o.MaxChunkMS = int(pause.Milliseconds()), int(maxChunk.Milliseconds())
 		if profile != "" {
 			o.Profile = strings.Split(profile, ",")
 		}
-		return o
+		if contextFile != "" {
+			data, err := os.ReadFile(contextFile)
+			if err != nil {
+				return o, fmt.Errorf("contexto: %w", err)
+			}
+			o.Context = strings.TrimSpace(o.Context + "\n\n" + string(data))
+		}
+		return o, nil
 	}
 }
 
@@ -101,11 +123,15 @@ func start(args []string) error {
 	mic := fs.String("mic", "", "fonte do microfone (padrão: o do sistema)")
 	system := fs.String("system", "", "fonte do áudio do sistema (padrão: o que sai nas caixas)")
 	noSystem := fs.Bool("no-system", false, "grava só o microfone")
+	engine := fs.String("motor", "", "quem transcreve: flow (Wispr Flow, palavra por palavra) ou superwhisper; vazio = flow se estiver instalado")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	o := opts()
-	o.Mic, o.System, o.NoSystem = *mic, *system, *noSystem
+	o, err := opts()
+	if err != nil {
+		return err
+	}
+	o.Mic, o.System, o.NoSystem, o.Engine = *mic, *system, *noSystem, *engine
 	return record(o)
 }
 
@@ -119,7 +145,10 @@ func replay(args []string) error {
 	if fs.NArg() != 1 {
 		return errors.New("replay precisa de um arquivo de áudio")
 	}
-	o := opts()
+	o, err := opts()
+	if err != nil {
+		return err
+	}
 	o.File, o.Realtime = fs.Arg(0), *realtime
 	if o.Title == "" {
 		o.Title = "Replay " + filepath.Base(o.File)
@@ -261,16 +290,93 @@ func answer(args []string) error {
 }
 
 func ask(args []string) error {
-	text := strings.TrimSpace(strings.Join(args, " "))
-	if text == "" {
-		return errors.New("uso: soprin ask TEXTO")
+	fs := flag.NewFlagSet("ask", flag.ExitOnError)
+	history := fs.Bool("historico", false, "responde com todas as reuniões gravadas, não só a atual")
+	name := fs.String("agent", "", "agente de IA (com -historico); vazio = o da reunião gravando, ou claude")
+	model := fs.String("model", "", "modelo do agente")
+	if err := fs.Parse(args); err != nil {
+		return err
 	}
-	r, err := call(api.Request{Cmd: api.CmdAsk, Text: text}, 2*time.Minute)
+	text := strings.TrimSpace(strings.Join(fs.Args(), " "))
+	if text == "" {
+		return errors.New("uso: soprin ask [-historico] TEXTO")
+	}
+	req := api.Request{Cmd: api.CmdAsk, Text: text}
+	if *history {
+		req.Scope, req.Agent, req.Model = api.ScopeHistory, *name, *model
+	}
+	r, err := call(req, 3*time.Minute)
+	if *history && errors.Is(err, unixsock.ErrNotRunning) {
+		base, berr := baseDir()
+		if berr != nil {
+			return berr
+		}
+		a, aerr := newHost(base).AskHistory(context.Background(), *name, *model, text)
+		if aerr != nil {
+			return aerr
+		}
+		fmt.Println(a.Text)
+		return nil
+	}
 	if err != nil {
 		return err
 	}
 	fmt.Println(r.Answer.Text)
 	return nil
+}
+
+func notas(args []string) error {
+	fs := flag.NewFlagSet("notas", flag.ExitOnError)
+	template := fs.String("template", "", "modelo das notas (soprin modelos); vazio = o do modo da reunião")
+	name := fs.String("agent", "", "agente de IA; vazio = claude")
+	model := fs.String("model", "", "modelo do agente")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	base, err := baseDir()
+	if err != nil {
+		return err
+	}
+	dir := fs.Arg(0)
+	if dir == "" {
+		ms, err := newHost(base).Meetings()
+		if err != nil {
+			return err
+		}
+		if len(ms) == 0 {
+			return errors.New("nenhuma reunião gravada ainda")
+		}
+		dir = ms[0].Dir
+	}
+	if abs, err := filepath.Abs(dir); err == nil {
+		dir = abs
+	}
+	req := api.Request{Cmd: api.CmdNotes, Dir: dir, Template: *template, Agent: *name, Model: *model}
+	r, err := call(req, notesTimeout+10*time.Second)
+	text := r.Notes
+	if errors.Is(err, unixsock.ErrNotRunning) {
+		fmt.Fprintln(os.Stderr, "escrevendo as notas…")
+		text, err = newHost(base).Notes(context.Background(), dir, *template, *name, *model)
+	}
+	if err != nil {
+		return err
+	}
+	fmt.Println(text)
+	fmt.Fprintln(os.Stderr, "salvo em", filepath.Join(dir, notesFile))
+	return nil
+}
+
+func modelos([]string) error {
+	for _, t := range loadTemplates() {
+		fmt.Printf("%-12s %s\n", t.Name, t.Label)
+	}
+	fmt.Fprintln(os.Stderr, "os seus: arquivos .md em", templatesDir())
+	return nil
+}
+
+func mini([]string) error {
+	_, err := call(api.Request{Cmd: api.CmdMini}, 5*time.Second)
+	return err
 }
 
 func tail(args []string) error {

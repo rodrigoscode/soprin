@@ -35,6 +35,14 @@ int AssistantModel::thinking() const {
     return n;
 }
 
+// WHY: the newest answer is what the user glances at; questions still waiting above it must not push it out of view.
+int AssistantModel::featured() const {
+    for (int i = 0; i < m_cards.size(); ++i)
+        if (m_cards[i].state == "answered")
+            return i;
+    return 0;
+}
+
 int AssistantModel::find(int id) const {
     for (int i = 0; i < m_cards.size(); ++i)
         if (!m_cards[i].mine && m_cards[i].id == id)
@@ -56,6 +64,7 @@ int AssistantModel::prepend(const Card &card) {
     m_cards.prepend(card);
     endInsertRows();
     emit countChanged();
+    emit thinkingChanged();
     return 0;
 }
 
@@ -94,12 +103,25 @@ bool AssistantModel::apply(const QJsonObject &event) {
         if (row < 0)
             row = prepend({id, a["question"].toString(), {}, {}, {}, {}, 0, t, id == 0});
         Card &c = m_cards[row];
+        if (const QString rewritten = a["question"].toString(); !rewritten.isEmpty())
+            c.question = rewritten;
         c.answer = a["text"].toString();
         c.agent = a["agent"].toString();
         c.latency = qint64(a["latency_ms"].toDouble());
         c.state = "answered";
         c.error.clear();
         changed(row);
+        return true;
+    }
+    if (type == "assist.dismissed") {
+        const int row = find(event["question"].toObject()["id"].toInt());
+        if (row < 0)
+            return true;
+        beginRemoveRows({}, row, row);
+        m_cards.removeAt(row);
+        endRemoveRows();
+        emit countChanged();
+        emit thinkingChanged();
         return true;
     }
     if (type == "assist.error") {

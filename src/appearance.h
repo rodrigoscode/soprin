@@ -27,6 +27,7 @@ class Appearance : public QObject {
     Q_PROPERTY(QColor danger READ danger NOTIFY changed)
     Q_PROPERTY(QColor success READ success NOTIFY changed)
     Q_PROPERTY(int radius READ radius NOTIFY changed)
+    Q_PROPERTY(QString display READ display CONSTANT)
 
 public:
     Appearance(Theme *theme, QSettings *settings, QObject *parent = nullptr);
@@ -50,6 +51,7 @@ public:
     QColor danger() const { return named("red", light() ? "#d20f39" : "#f7768e"); }
     QColor success() const { return named("green", light() ? "#2f8a3e" : "#9ece6a"); }
     int radius() const;
+    static QString display();
 
     Q_INVOKABLE QVariantMap preview(const QString &mode, const QColor &dependsOn = {}) const;
 

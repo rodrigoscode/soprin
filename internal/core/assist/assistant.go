@@ -10,21 +10,28 @@ import (
 	"soprin/internal/clock"
 	"soprin/internal/core/agent"
 	"soprin/internal/core/events"
+	"soprin/internal/core/voice"
 )
 
 var (
 	ErrNoQuestion      = errors.New("nenhuma pergunta detectada ainda")
 	ErrUnknownQuestion = errors.New("essa pergunta não existe nesta reunião")
+	ErrDismissed       = errors.New("o agente achou que a fala não pede resposta")
+	ErrEmptyAnswer     = errors.New("o agente confirmou a pergunta mas não sugeriu resposta")
 )
 
 const keptQuestions = 100
 
 type Config struct {
-	Mode    Mode
-	Profile string
-	Auto    bool
-	History int
-	Timeout time.Duration
+	Mode     Mode
+	Profile  string
+	Context  string
+	Previous string
+	Auto     bool
+	History  int
+	// WHY: lines that fall out of the History window are folded into the summary in batches of this size, so a long meeting is not forgotten and the agent is not called on every line.
+	SummaryEvery int
+	Timeout      time.Duration
 }
 
 type Assistant struct {
@@ -40,9 +47,14 @@ type Assistant struct {
 	mu      sync.Mutex
 	start   time.Time
 	history []Line
+	dropped []Line
+	summary string
+	folded  int
+	summing bool
 	nextID  int
 	asked   []events.Question
-	pending *events.Question
+	names   map[string]string
+	pending *job
 	running bool
 	err     error
 }
@@ -50,6 +62,9 @@ type Assistant struct {
 func New(cfg Config, clk clock.Clock, ag agent.Agent, out events.Sink) *Assistant {
 	if cfg.History == 0 {
 		cfg.History = 40
+	}
+	if cfg.SummaryEvery == 0 {
+		cfg.SummaryEvery = 20
 	}
 	if cfg.Timeout == 0 {
 		cfg.Timeout = 90 * time.Second
@@ -74,31 +89,74 @@ func (a *Assistant) OnEvent(e events.Event) {
 
 func (a *Assistant) onUtterance(u events.Utterance) {
 	a.mu.Lock()
-	a.history = append(a.history, Line{Speaker: u.Speaker, Text: u.Text})
-	if len(a.history) > a.cfg.History {
-		a.history = a.history[len(a.history)-a.cfg.History:]
+	line := Line{Speaker: u.Speaker, Person: u.Person, Text: u.Text}
+	if u.Person != "" {
+		line.Label = u.Label
+		if n := a.names[u.Person]; n != "" {
+			line.Label = n
+		}
+	}
+	a.history = append(a.history, line)
+	if over := len(a.history) - a.cfg.History; over > 0 {
+		a.dropped = append(a.dropped, a.history[:over]...)
+		a.history = append([]Line(nil), a.history[over:]...)
+	}
+	if len(a.dropped) >= a.cfg.SummaryEvery && !a.summing {
+		a.summing = true
+		batch := a.dropped
+		a.dropped = nil
+		a.wg.Add(1)
+		go a.summarize(batch)
 	}
 	if u.Speaker != events.Others {
 		a.mu.Unlock()
 		return
 	}
-	text, ok := DetectQuestion(u.Text)
+	text, ok := Candidate(u.Text)
 	if !ok {
 		a.mu.Unlock()
 		return
 	}
 	a.nextID++
-	q := events.Question{ID: a.nextID, Speaker: u.Speaker, Label: u.Speaker.Label(), Text: text}
+	q := events.Question{ID: a.nextID, Speaker: u.Speaker, Person: line.Person, Label: line.Who(), Text: text}
 	a.asked = append(a.asked, q)
 	if len(a.asked) > keptQuestions {
 		a.asked = a.asked[len(a.asked)-keptQuestions:]
 	}
 	a.mu.Unlock()
 
-	a.emit(events.QuestionDetected(a.clk.Now(), a.since(), q))
 	if a.cfg.Auto {
-		a.enqueue(q)
+		a.enqueue(job{q: q, req: Request{Trigger: Heard, Question: text, Utterance: u.Text}})
+		return
 	}
+	// WHY: in manual mode the user is the judge; every candidate is offered and only
+	// the one they pick reaches the agent.
+	a.emit(events.QuestionDetected(a.clk.Now(), a.since(), q))
+}
+
+func (a *Assistant) Rename(person, name string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.names == nil {
+		a.names = map[string]string{}
+	}
+	a.names[person] = name
+	label := name
+	if label == "" {
+		label = voice.Person{ID: person}.Label()
+	}
+	for _, lines := range [][]Line{a.history, a.dropped} {
+		for i := range lines {
+			if lines[i].Person == person {
+				lines[i].Label = label
+			}
+		}
+	}
+}
+
+type job struct {
+	q   events.Question
+	req Request
 }
 
 func (a *Assistant) Answer(id int) (events.Question, error) {
@@ -108,7 +166,7 @@ func (a *Assistant) Answer(id int) (events.Question, error) {
 	if err != nil {
 		return events.Question{}, err
 	}
-	a.enqueue(q)
+	a.enqueue(job{q: q, req: Request{Trigger: Picked, Question: q.Text}})
 	return q, nil
 }
 
@@ -128,7 +186,7 @@ func (a *Assistant) find(id int) (events.Question, error) {
 }
 
 func (a *Assistant) Ask(ctx context.Context, question string) (events.Answer, error) {
-	ans, err := a.answer(ctx, events.Question{Speaker: events.Me, Text: question}, true)
+	ans, err := a.answer(ctx, job{q: events.Question{Speaker: events.Me, Text: question}, req: Request{Trigger: Asked, Question: question}})
 	if err != nil {
 		a.emit(events.AssistError(a.clk.Now(), a.since(), 0, err))
 	}
@@ -152,12 +210,12 @@ func (a *Assistant) Flush(ctx context.Context) error {
 	return a.err
 }
 
-func (a *Assistant) enqueue(q events.Question) {
+func (a *Assistant) enqueue(j job) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	// WHY: a newer question replaces the queued one; in a live conversation
 	// answering a stale question does not help.
-	a.pending = &q
+	a.pending = &j
 	if !a.running {
 		a.running = true
 		a.wg.Add(1)
@@ -169,39 +227,86 @@ func (a *Assistant) loop() {
 	defer a.wg.Done()
 	for {
 		a.mu.Lock()
-		q := a.pending
+		j := a.pending
 		a.pending = nil
-		if q == nil {
+		if j == nil {
 			a.running = false
 			a.mu.Unlock()
 			return
 		}
 		a.mu.Unlock()
-		if _, err := a.answer(a.ctx, *q, false); err != nil {
-			a.emit(events.AssistError(a.clk.Now(), a.since(), q.ID, err))
+		if _, err := a.answer(a.ctx, *j); err != nil && !errors.Is(err, ErrDismissed) {
+			a.emit(events.AssistError(a.clk.Now(), a.since(), j.q.ID, err))
 		}
 	}
 }
 
-func (a *Assistant) answer(ctx context.Context, q events.Question, askedByUser bool) (events.Answer, error) {
+func (a *Assistant) answer(ctx context.Context, j job) (events.Answer, error) {
+	q := j.q
 	a.emit(events.AssistStart(a.clk.Now(), a.since(), q))
 	a.mu.Lock()
 	history := append([]Line(nil), a.history...)
+	earlier := a.summary
 	a.mu.Unlock()
 
 	ctx, cancel := context.WithTimeout(ctx, a.cfg.Timeout)
 	defer cancel()
 	t0 := a.clk.Now()
-	text, err := a.agent.Ask(ctx, BuildPrompt(a.cfg.Mode, a.cfg.Profile, history, q.Text, askedByUser))
+	raw, err := a.agent.Ask(ctx, BuildPrompt(a.cfg.Mode, a.about(earlier), history, j.req))
 	if err != nil {
 		return events.Answer{}, err
 	}
+	reply := ReadReply(j.req.Trigger, raw, q.Text)
+	if !reply.Relevant {
+		a.emit(events.AssistDismissed(a.clk.Now(), a.since(), q))
+		return events.Answer{}, ErrDismissed
+	}
+	if reply.Answer == "" {
+		return events.Answer{}, ErrEmptyAnswer
+	}
+	if j.req.Trigger == Heard {
+		a.emit(events.QuestionDetected(a.clk.Now(), a.since(), q))
+	}
 	ans := events.Answer{
-		QuestionID: q.ID, Question: q.Text, Text: strings.TrimSpace(text),
+		QuestionID: q.ID, Question: reply.Question, Text: reply.Answer,
 		Agent: a.agent.Name(), Mode: string(a.cfg.Mode), LatencyMS: a.clk.Now().Sub(t0).Milliseconds(),
 	}
 	a.emit(events.NewAnswer(a.clk.Now(), a.since(), ans))
 	return ans, nil
+}
+
+func (a *Assistant) about(earlier string) About {
+	return About{User: a.cfg.Profile, Meeting: a.cfg.Context, Previous: a.cfg.Previous, Earlier: earlier}
+}
+
+func (a *Assistant) summarize(batch []Line) {
+	defer a.wg.Done()
+	a.mu.Lock()
+	previous := a.summary
+	a.mu.Unlock()
+	ctx, cancel := context.WithTimeout(a.ctx, a.cfg.Timeout)
+	defer cancel()
+	raw, err := a.agent.Ask(ctx, SummaryPrompt(a.cfg.Mode, a.about(""), previous, batch))
+	text := strings.TrimSpace(raw)
+	a.mu.Lock()
+	a.summing = false
+	if err != nil || text == "" {
+		// WHY: keep the lines for the next try instead of losing them from the meeting's memory.
+		a.dropped = append(batch, a.dropped...)
+		a.mu.Unlock()
+		return
+	}
+	a.summary = text
+	a.folded += len(batch)
+	folded := a.folded
+	a.mu.Unlock()
+	a.emit(events.SummaryUpdated(a.clk.Now(), a.since(), text, folded))
+}
+
+func (a *Assistant) Summary() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.summary
 }
 
 func (a *Assistant) since() time.Duration {

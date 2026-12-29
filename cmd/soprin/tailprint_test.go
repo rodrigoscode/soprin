@@ -53,6 +53,21 @@ func TestHeldUtteranceIsFlushedWhenNoQuestionComes(t *testing.T) {
 	}
 }
 
+func TestAQuestionConfirmedLateOrDismissedPrintsNoExtraLine(t *testing.T) {
+	var b strings.Builder
+	p := &tailPrinter{w: &b}
+	q := events.Question{ID: 1, Speaker: events.Others, Text: "Como?"}
+	p.Event(utt(events.Others, 5*time.Second, "Como?"))
+	p.Idle()
+	p.Idle()
+	p.Event(events.AssistStart(at, 6*time.Second, q))
+	p.Event(events.AssistDismissed(at, 8*time.Second, q))
+	p.Event(events.QuestionDetected(at, 8*time.Second, q))
+	if b.String() != "[5s] Outros: Como?\n" {
+		t.Fatalf("saiu %q", b.String())
+	}
+}
+
 func TestBoldAndColor(t *testing.T) {
 	var b strings.Builder
 	p := &tailPrinter{w: &b, color: true}

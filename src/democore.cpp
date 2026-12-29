@@ -11,8 +11,9 @@ struct DemoLine {
 };
 
 struct DemoScript {
-    std::array<DemoLine, 8> lines;
+    std::array<DemoLine, 9> lines;
     const char *summary;
+    const char *rolling, *notes, *context, *previous, *recall;
     const char *you, *others, *untitled, *autoTitle, *noAssistant, *busy;
     std::array<const char *, 5> past;
 };
@@ -30,8 +31,14 @@ const DemoScript portuguese{
       {"voce", "A migração do banco. Quero ensaiar com uma cópia de produção antes.", nullptr},
       {"outros", "Faz sentido. Pode me mandar o plano de rollback até sexta?",
        "- Confirme: **mando até sexta**\n- Inclua os **tempos estimados** de cada etapa\n- Sugira revisar juntos na segunda"},
-      {"voce", "Mando sim, com os tempos estimados de cada etapa.", nullptr}}},
+      {"voce", "Mando sim, com os tempos estimados de cada etapa.", nullptr},
+      {"voce", "E já deixo marcada uma revisão juntos na segunda.", nullptr}}},
     "- Até agora: sprint revisada e **testes de carga ok**\n- Risco principal: **migração do banco**\n- Pendência sua: **plano de rollback até sexta**",
+    "**Assuntos**\n- Revisão da sprint 42: fluxo de pagamento e onboarding entregues\n**Decisões**\n- Ensaiar a migração numa **cópia de produção**\n**Ações**\n- Você: **plano de rollback até sexta**\n**Em aberto**\n- Data do ensaio",
+    "## Resumo\nSprint 41 fechada com o checkout novo. Os testes de carga ficaram para a próxima sprint.\n\n## Decisões\n- Lançamento só depois do **teste de carga** no ambiente novo\n\n## Ações\n- [ ] Você — rodar os testes de carga — até quarta\n- [ ] Marina — revisar o onboarding — sexta\n\n## Perguntas em aberto\n- Quem cuida da migração do banco?",
+    "Revisão quinzenal com o time de produto. Quero sair com a data do ensaio da migração.",
+    "Revisão da sprint 41 · 14/12",
+    "- Na **Revisão da sprint 41** (14/12) você ficou de **rodar os testes de carga** até quarta\n- Na **Daily do time de pagamentos** (11/12) a Marina pediu o **plano de rollback**",
     "Você",
     "Outros",
     "Reunião de demonstração",
@@ -52,8 +59,14 @@ const DemoScript english{
       {"voce", "The database migration. I want a dry run on a copy of production first.", nullptr},
       {"outros", "Makes sense. Can you send me the rollback plan by Friday?",
        "- Confirm: **I'll send it by Friday**\n- Include the **estimated time** for each step\n- Suggest going over it together on Monday"},
-      {"voce", "Sure, with the estimated time for each step.", nullptr}}},
+      {"voce", "Sure, with the estimated time for each step.", nullptr},
+      {"voce", "And I'll book a review together for Monday.", nullptr}}},
     "- So far: sprint reviewed and **load tests passed**\n- Main risk: **database migration**\n- On you: **rollback plan by Friday**",
+    "**Topics**\n- Sprint 42 review: checkout flow and onboarding shipped\n**Decisions**\n- Dry run of the migration on a **copy of production**\n**Actions**\n- You: **rollback plan by Friday**\n**Open**\n- Date of the dry run",
+    "## Summary\nSprint 41 closed with the new checkout. Load tests moved to the next sprint.\n\n## Decisions\n- Launch only after the **load test** on the new environment\n\n## Actions\n- [ ] You — run the load tests — by Wednesday\n- [ ] Marina — review onboarding — Friday\n\n## Open questions\n- Who owns the database migration?",
+    "Biweekly review with the product team. I want to leave with a date for the migration dry run.",
+    "Sprint 41 review · 12/14",
+    "- In the **Sprint 41 review** (12/14) you said you would **run the load tests** by Wednesday\n- In the **Payments team standup** (12/11) Marina asked for the **rollback plan**",
     "You",
     "Others",
     "Demo meeting",
@@ -79,6 +92,21 @@ DemoCore::DemoCore(bool recording, const QString &language, QObject *parent)
       m_agentState{{"claude", LoggedIn}, {"codex", LoggedIn}, {"copilot", LoggedOut}, {"grok", Missing}} {
     m_lines.setInterval(2600);
     connect(&m_lines, &QTimer::timeout, this, &DemoCore::step);
+    m_typing.setInterval(170);
+    connect(&m_typing, &QTimer::timeout, this, [this] {
+        if (m_next >= int(m_script.lines.size())) {
+            m_typing.stop();
+            return;
+        }
+        const QStringList words = QString::fromUtf8(m_script.lines[m_next].text).split(' ');
+        if (++m_typed >= words.size())
+            return m_typing.stop();
+        QJsonObject u = utterance(m_next, m_t, m_t);
+        u["text"] = words.mid(0, m_typed).join(' ');
+        QJsonObject e = event("utterance.partial", m_t);
+        e["utterance"] = u;
+        emit Core::event(e);
+    });
     m_levels.setInterval(110);
     connect(&m_levels, &QTimer::timeout, this, [this] {
         auto *rng = QRandomGenerator::global();
@@ -108,6 +136,24 @@ QJsonObject DemoCore::event(const QString &type, double t) const {
     return {{"v", 1}, {"type", type}, {"at", m_start.addMSecs(qint64(t * 1000)).toString(Qt::ISODateWithMs)}, {"t", t}};
 }
 
+namespace {
+
+QJsonArray demoModels(const char *agent) {
+    auto model = [](const char *id, const char *label, const char *speed, bool recommended = false) {
+        QJsonObject m{{"id", id}, {"label", label}, {"speed", speed}};
+        if (recommended)
+            m["recommended"] = true;
+        return m;
+    };
+    if (qstrcmp(agent, "claude") == 0)
+        return {model("haiku", "Haiku", "fast", true), model("sonnet", "Sonnet", "balanced"), model("opus", "Opus", "slow")};
+    if (qstrcmp(agent, "codex") == 0)
+        return {model("gpt-6-luna", "GPT-6 Luna", "fast", true), model("gpt-6.2-sol", "GPT-6.2 Sol", "balanced")};
+    return {model("fast-one", "Fast", "fast", true)};
+}
+
+}
+
 QJsonArray DemoCore::agents() const {
     QJsonArray out;
     for (const auto &a : demoAgents) {
@@ -116,6 +162,7 @@ QJsonArray DemoCore::agents() const {
                          {"can_logout", qstrcmp(a.name, "copilot") != 0}, {"installable", true}};
         if (state == LoggedIn)
             info["detail"] = a.detail;
+        info["models"] = demoModels(a.name);
         out.append(info);
     }
     return out;
@@ -160,6 +207,9 @@ void DemoCore::subscribe() {
             beginMeeting(m_script.autoTitle);
             for (int i = 0; i < 6; ++i)
                 step();
+            QJsonObject sum = event("summary.updated", m_t);
+            sum["summary"] = QJsonObject{{"text", QString::fromUtf8(m_script.rolling)}, {"lines", 40}};
+            emit Core::event(sum);
             const auto first = m_questions.value(0);
             QJsonObject s = event("assist.start", m_t);
             s["question"] = QJsonObject{{"id", first.first}, {"speaker", "outros"}, {"label", m_script.others}, {"text", first.second}};
@@ -183,6 +233,7 @@ void DemoCore::beginMeeting(const QString &title) {
     if (!m_agent.isEmpty()) {
         meeting["agent"] = m_agent;
         meeting["mode"] = "reuniao";
+        meeting["previous"] = QString::fromUtf8(m_script.previous);
     }
     e["meeting"] = meeting;
     m_questions.clear();
@@ -201,9 +252,11 @@ void DemoCore::step() {
     const double start = m_t;
     m_t += 4 + std::strlen(l.text) / 18.0;
     QJsonObject u = event("utterance", m_t);
-    u["utterance"] = QJsonObject{{"speaker", l.speaker}, {"label", label(l.speaker)}, {"start", start}, {"end", m_t}, {"text", l.text}};
+    u["utterance"] = utterance(m_next - 1, start, m_t);
     m_events.append(u);
     emit Core::event(u);
+    m_typed = 0;
+    m_typing.start();
     if (l.answer) {
         QJsonObject q = event("question.detected", m_t);
         q["question"] = QJsonObject{{"id", m_next}, {"speaker", l.speaker}, {"label", label(l.speaker)}, {"text", l.text}};
@@ -215,13 +268,39 @@ void DemoCore::step() {
     }
 }
 
+// WHY: two voices take turns as "others" so the demo shows people told apart: one already known by name, one still numbered; the opening line stays unsure, as short greetings are.
+QJsonObject DemoCore::utterance(int index, double start, double end) const {
+    const DemoLine &l = m_script.lines[index];
+    QJsonObject u{{"speaker", l.speaker}, {"label", label(l.speaker)}, {"start", start}, {"end", end}, {"text", QString::fromUtf8(l.text)}};
+    if (qstrcmp(l.speaker, "outros") == 0 && index > 0) {
+        const bool first = index / 2 % 2 == 1;
+        u["person"] = first ? "p1" : "p2";
+        u["label"] = first ? QStringLiteral("Marina") : QStringLiteral("Pessoa 2");
+    }
+    return u;
+}
+
 void DemoCore::stopMeeting() {
     m_lines.stop();
+    m_typing.stop();
     m_levels.stop();
     m_recording = false;
     QJsonObject e = event("meeting.stop", m_t);
-    e["meeting"] = QJsonObject{{"title", m_title}, {"dir", "/demo/" + m_title}, {"duration", m_t}};
+    const QJsonObject meeting{{"title", m_title}, {"dir", "/demo/" + m_title}, {"duration", m_t}};
+    e["meeting"] = meeting;
     emit Core::event(e);
+    if (m_agent.isEmpty())
+        return;
+    QJsonObject start = event("notes.start", 0);
+    start["meeting"] = meeting;
+    start["notes"] = QJsonObject{{"template", "geral"}};
+    emit Core::event(start);
+    QTimer::singleShot(2500, this, [this, meeting] {
+        QJsonObject ready = event("notes.ready", 0);
+        ready["meeting"] = meeting;
+        ready["notes"] = QJsonObject{{"template", "geral"}, {"text", QString::fromUtf8(m_script.notes)}};
+        emit Core::event(ready);
+    });
 }
 
 void DemoCore::request(const QJsonObject &request, Reply reply) {
@@ -266,7 +345,7 @@ void DemoCore::request(const QJsonObject &request, Reply reply) {
             const double start = t;
             t += 4 + std::strlen(l.text) / 18.0;
             QJsonObject u = event("utterance", t);
-            u["utterance"] = QJsonObject{{"speaker", l.speaker}, {"label", label(l.speaker)}, {"start", start}, {"end", t}, {"text", l.text}};
+            u["utterance"] = utterance(int(&l - m_script.lines.data()), start, t);
             evs.append(u);
             if (l.answer) {
                 QJsonObject q = event("question.detected", t);
@@ -275,6 +354,40 @@ void DemoCore::request(const QJsonObject &request, Reply reply) {
             }
         }
         r["events"] = evs;
+        if (request["dir"].toString().endsWith(QString::fromUtf8(m_script.past[0]))) {
+            r["notes"] = QString::fromUtf8(m_script.notes);
+            r["context"] = QString::fromUtf8(m_script.context);
+            r["refined"] = true;
+        }
+    } else if (cmd == "templates") {
+        r["templates"] = QJsonArray{QJsonObject{{"name", "geral"}, {"label", "Geral"}}, QJsonObject{{"name", "1-1"}, {"label", "1:1"}},
+                                    QJsonObject{{"name", "daily"}, {"label", "Daily"}}, QJsonObject{{"name", "entrevista"}, {"label", "Entrevista"}},
+                                    QJsonObject{{"name", "cliente"}, {"label", "Cliente / vendas"}}};
+    } else if (cmd == "notes") {
+        QTimer::singleShot(1800, this, [this, reply] {
+            reply({{"v", 1}, {"ok", true}, {"notes", QString::fromUtf8(m_script.notes)}});
+        });
+        return;
+    } else if (cmd == "rename") {
+        const QString name = request["name"].toString();
+        if (!name.isEmpty() && !m_known.contains(name))
+            m_known << name;
+        QJsonObject e = event("person.named", 0);
+        e["meeting"] = QJsonObject{{"title", ""}, {"dir", request["dir"].toString()}};
+        e["person"] = QJsonObject{{"id", request["person"].toString()}, {"name", name}};
+        QTimer::singleShot(0, this, [this, e] { emit Core::event(e); });
+    } else if (cmd == "voices") {
+        if (request["action"].toString() == "forget")
+            m_known.clear();
+        r["voices"] = QJsonObject{{"ready", true}, {"model", true}, {"model_mb", 25}, {"runtime", "/opt/superwhisper/lib/libonnxruntime.so"},
+                                  {"known", QJsonArray::fromStringList(m_known)}};
+    } else if (cmd == "mini") {
+        QTimer::singleShot(0, this, [this] { emit Core::event(event("ui.mini", 0)); });
+    } else if (cmd == "ask" && request["scope"].toString() == "history") {
+        QTimer::singleShot(1500, this, [this, reply, q = request["text"].toString()] {
+            reply({{"v", 1}, {"ok", true}, {"answer", QJsonObject{{"question", q}, {"text", QString::fromUtf8(m_script.recall)}, {"agent", "claude"}}}});
+        });
+        return;
     } else if (cmd == "agents") {
         r["agents"] = agents();
     } else if (cmd == "logout") {
@@ -296,7 +409,8 @@ void DemoCore::request(const QJsonObject &request, Reply reply) {
     } else if (cmd == "status") {
         r["status"] = QJsonObject{{"v", 1}, {"recording", m_recording}, {"title", m_title}, {"dir", "/demo/" + m_title},
                                   {"elapsed", m_recording ? double(m_start.secsTo(QDateTime::currentDateTimeUtc())) : 0.0},
-                                  {"agent", m_agent}, {"mode", m_agent.isEmpty() ? "" : "reuniao"}};
+                                  {"agent", m_agent}, {"mode", m_agent.isEmpty() ? "" : "reuniao"},
+                                  {"previous", m_agent.isEmpty() ? "" : QString::fromUtf8(m_script.previous)}};
     }
     QTimer::singleShot(0, this, [reply, r] { reply(r); });
 }

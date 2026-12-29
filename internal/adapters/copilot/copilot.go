@@ -27,6 +27,17 @@ var _ agent.Provider = (*Client)(nil)
 
 func (c *Client) Name() string { return "copilot" }
 
+// WHY: GitHub lists Haiku 5.5 and GPT-6 Luna as its "lightweight" (fastest) models. The
+// copilot CLI was not installed to confirm these IDs; "copilot help" lists the real ones.
+func (c *Client) Models() []agent.Model {
+	return []agent.Model{
+		{ID: "claude-haiku-5.5", Label: "Claude Haiku 5.5", Speed: agent.SpeedFast, Recommended: true, Note: "leve e rápido; bom para respostas curtas"},
+		{ID: "gpt-6-luna", Label: "GPT-6 Luna", Speed: agent.SpeedFast, Note: "leve e rápido"},
+		{ID: "claude-sonnet-5.5", Label: "Claude Sonnet 5.5", Speed: agent.SpeedBalanced, Note: "versátil, respostas mais elaboradas"},
+		{ID: "gpt-6.2-sol", Label: "GPT-6.2 Sol", Speed: agent.SpeedSlow, Note: "poderoso, mais lento"},
+	}
+}
+
 func (c *Client) Ask(ctx context.Context, p agent.Prompt) (string, error) {
 	// WHY: copilot has no system prompt flag and only documents the prompt as the -p argument.
 	args := []string{"-p", p.System + "\n\n" + p.User, "-s", "--no-color", "--no-custom-instructions",

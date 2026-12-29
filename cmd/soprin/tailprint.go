@@ -26,7 +26,7 @@ func (p *tailPrinter) printf(format string, args ...any) {
 }
 
 func (p *tailPrinter) Event(e events.Event) {
-	if e.Type == events.TypeAssistStart {
+	if e.Type == events.TypeAssistStart || e.Type == events.TypeDismissed {
 		return
 	}
 	if e.Question != nil && p.held != nil && p.held.Speaker == e.Question.Speaker {
@@ -45,8 +45,6 @@ func (p *tailPrinter) Event(e events.Event) {
 			return
 		}
 		p.printUtterance(*e.Utterance, false)
-	case e.Question != nil:
-		p.printf("[%s] ? %s: %s\n", stamp(e.T), e.Question.Label, e.Question.Text)
 	case e.Answer != nil:
 		p.printAnswer(*e.Answer)
 	case e.Type == events.TypeAssistError:

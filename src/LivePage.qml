@@ -8,17 +8,32 @@ Item {
     id: page
 
     property alias titleInput: titleField
+    property alias contextInput: contextField
     property alias searchInput: search
     property alias assistantPanel: assistant
     readonly property real level: Math.max(backend.meLevel, backend.othersLevel)
+    property string dismissedNotes: ""
+
+    function locate(questionId) {
+        const row = backend.liveRowOfQuestion(questionId)
+        if (row < 0)
+            return
+        transcript.follow = false
+        transcript.positionViewAtIndex(row, ListView.Center)
+        transcript.highlightId = questionId
+        clearHighlight.restart()
+    }
+    Timer { id: clearHighlight; interval: 1600; onTriggered: transcript.highlightId = -1 }
 
     Connections {
         target: backend
         function onRecordingChanged() {
-            if (backend.recording && titleField.activeFocus)
+            if (backend.recording && (titleField.activeFocus || contextField.activeFocus))
                 page.forceActiveFocus()
-            else if (!backend.recording)
+            else if (!backend.recording) {
                 titleField.clear()
+                contextField.clear()
+            }
         }
     }
 
@@ -26,7 +41,7 @@ Item {
         if (backend.recording)
             backend.stop()
         else
-            backend.start(titleField.text)
+            backend.start(titleField.text, contextField.text)
     }
 
     Item {
@@ -82,8 +97,9 @@ Item {
                 Layout.topMargin: 6
                 horizontalAlignment: Text.AlignHCenter
                 text: qsTr("Ready to listen")
-                font.pixelSize: 28
-                font.weight: Font.DemiBold
+                font.family: ui.display
+                font.pixelSize: 40
+                font.weight: Font.Medium
                 color: ui.text
             }
             Label {
@@ -103,6 +119,25 @@ Item {
                 Material.roundedScale: ui.radius
                 Material.containerStyle: Material.Outlined
                 onAccepted: page.toggle()
+            }
+            ScrollView {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 84
+                visible: backend.agent !== "nenhum"
+                TextArea {
+                    id: contextField
+                    objectName: "contextField"
+                    placeholderText: qsTr("Context for the assistant (optional): agenda, who is in the meeting, what you want out of it")
+                    wrapMode: TextEdit.Wrap
+                    Material.roundedScale: ui.radius
+                    Material.containerStyle: Material.Outlined
+                    Keys.onPressed: (event) => {
+                        if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && (event.modifiers & Qt.ControlModifier)) {
+                            event.accepted = true
+                            page.toggle()
+                        }
+                    }
+                }
             }
             RowLayout {
                 Layout.alignment: Qt.AlignHCenter
@@ -137,6 +172,52 @@ Item {
                 color: ui.faint
                 font.pixelSize: 12
             }
+            Rectangle {
+                id: notesBanner
+                objectName: "notesBanner"
+                Layout.fillWidth: true
+                Layout.topMargin: 8
+                Layout.preferredHeight: 48
+                visible: backend.notesState !== "" && backend.notesDir !== "" && backend.notesDir !== page.dismissedNotes
+                radius: Math.min(ui.radius * 1.5, 12)
+                color: ui.surface
+                border.color: backend.notesState === "failed" ? Qt.rgba(ui.danger.r, ui.danger.g, ui.danger.b, 0.5) : ui.border
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 14
+                    anchors.rightMargin: 6
+                    spacing: 10
+                    BusyIndicator { visible: backend.notesState === "writing"; running: visible; Layout.preferredWidth: 22; Layout.preferredHeight: 22 }
+                    Glyph { visible: backend.notesState !== "writing"; name: "notes"; size: 16; color: backend.notesState === "failed" ? ui.danger : ui.success }
+                    Label {
+                        Layout.fillWidth: true
+                        elide: Text.ElideRight
+                        color: ui.text
+                        font.pixelSize: 13
+                        text: backend.notesState === "writing" && backend.notesTemplate === "flow" ? qsTr("Waiting for Wispr Flow's summary of “%1”…").arg(backend.notesTitle)
+                            : backend.notesState === "writing" ? qsTr("Writing the notes of “%1”…").arg(backend.notesTitle)
+                            : backend.notesState === "ready" ? qsTr("Notes of “%1” are ready").arg(backend.notesTitle)
+                            : qsTr("Could not write the notes of “%1”").arg(backend.notesTitle)
+                    }
+                    Button {
+                        visible: backend.notesState !== "writing"
+                        text: backend.notesState === "failed" ? qsTr("Try again") : qsTr("Open")
+                        flat: true
+                        focusPolicy: Qt.NoFocus
+                        Material.foreground: ui.accent
+                        onClicked: {
+                            if (backend.notesState === "failed") {
+                                backend.writeNotes(backend.notesDir, backend.notesTemplate)
+                                return
+                            }
+                            win.go(1)
+                            backend.openMeeting(backend.notesDir)
+                            page.dismissedNotes = backend.notesDir
+                        }
+                    }
+                    IconButton { glyph: "close"; size: 28; onClicked: page.dismissedNotes = backend.notesDir }
+                }
+            }
         }
     }
 
@@ -150,31 +231,14 @@ Item {
         opacity: backend.recording ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: 260 } }
 
-        Rectangle {
+        Item {
             Layout.fillWidth: true
-            Layout.preferredHeight: 96
-            radius: Math.min(ui.radius * 1.5, 16)
-            color: ui.surface
-            border.color: ui.border
-
-            Rectangle {
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.top: parent.top
-                anchors.margins: 1
-                height: 2
-                radius: 1
-                gradient: Gradient {
-                    orientation: Gradient.Horizontal
-                    GradientStop { position: 0; color: ui.me }
-                    GradientStop { position: 1; color: ui.others }
-                }
-            }
+            Layout.preferredHeight: 84
 
             RowLayout {
                 anchors.fill: parent
-                anchors.leftMargin: 22
-                anchors.rightMargin: 18
+                anchors.leftMargin: 4
+                anchors.rightMargin: 4
                 spacing: 22
 
                 ColumnLayout {
@@ -195,11 +259,10 @@ Item {
                             }
                         }
                         Label {
-                            text: qsTr("RECORDING")
+                            text: qsTr("Recording")
                             color: ui.danger
-                            font.pixelSize: 11
-                            font.weight: Font.Bold
-                            font.letterSpacing: 1.4
+                            font.pixelSize: 13
+                            font.weight: Font.DemiBold
                         }
                     }
                     Label {
@@ -207,8 +270,9 @@ Item {
                         Layout.fillWidth: true
                         text: backend.title
                         elide: Text.ElideRight
-                        font.pixelSize: 19
-                        font.weight: Font.DemiBold
+                        font.family: ui.display
+                        font.pixelSize: 34
+                        font.weight: Font.Medium
                         color: ui.text
                     }
                 }
@@ -216,9 +280,9 @@ Item {
                 Label {
                     objectName: "timer"
                     text: Fmt.clock(backend.elapsed)
-                    font.pixelSize: 32
-                    font.family: "monospace"
-                    font.weight: Font.Medium
+                    font.pixelSize: 30
+                    font.features: { "tnum": 1 }
+                    font.weight: Font.Light
                     color: ui.text
                 }
 
@@ -257,9 +321,24 @@ Item {
         RowLayout {
             Layout.fillWidth: true
             spacing: 8
-            StatPill { glyph: "lines"; text: qsTr("%Ln lines", "", backend.transcript.count) }
+            TalkBar {
+                objectName: "liveTalk"
+                me: backend.liveTranscript.meSeconds
+                others: backend.liveTranscript.othersSeconds
+                words: backend.liveTranscript.meWords
+                people: backend.liveTranscript.people
+            }
             StatPill { glyph: "question"; text: qsTr("%Ln questions", "", backend.questions); tone: backend.questions > 0 ? ui.warn : ui.muted }
-            Item { Layout.fillWidth: true }
+            PeopleRow {
+                id: livePeople
+                objectName: "livePeople"
+                Layout.fillWidth: true
+                Layout.leftMargin: 8
+                people: backend.liveTranscript.people
+                total: backend.liveTranscript.meSeconds + backend.liveTranscript.othersSeconds
+                onRenameRequested: (person, name, number) => liveRename.ask(person, name, number)
+            }
+            Item { Layout.fillWidth: true; visible: !livePeople.visible }
             FindField {
                 id: search
                 objectName: "liveSearch"
@@ -292,13 +371,60 @@ Item {
                 anchors.topMargin: 8
                 anchors.bottomMargin: 8
                 model: backend.transcript
-                spacing: 2
+                spacing: 0
+                section.property: "group"
                 boundsBehavior: Flickable.StopAtBounds
                 ScrollBar.vertical: ScrollBar {}
                 property bool follow: true
+                property int highlightId: -1
                 onMovementEnded: follow = atYEnd
                 onCountChanged: if (follow) Qt.callLater(positionViewAtEnd)
-                delegate: TranscriptBubble {}
+                onContentHeightChanged: if (follow) Qt.callLater(positionViewAtEnd)
+                delegate: TranscriptBubble {
+                    highlighted: question && questionId === transcript.highlightId
+                    onQuestionClicked: (id) => assistant.reveal(id)
+                    onRenameRequested: (person, name, number) => liveRename.ask(person, name, number)
+                }
+                footer: Column {
+                    width: ListView.view.width
+                    Repeater {
+                        model: [
+                            { speaker: "outros", on: backend.pendingOthers && backend.systemAudio },
+                            { speaker: "voce", on: backend.pendingMe }
+                        ]
+                        delegate: Item {
+                            id: ghost
+                            required property var modelData
+                            readonly property bool mine: modelData.speaker === "voce"
+                            readonly property color tone: mine ? ui.me : ui.others
+                            objectName: "pending-" + modelData.speaker
+                            width: parent.width
+                            height: modelData.on && backend.transcript.query === "" && !backend.liveTranscript.writing.includes(modelData.speaker) ? 46 : 0
+                            visible: height > 0
+                            Rectangle {
+                                anchors.verticalCenter: parent.verticalCenter
+                                anchors.left: parent.left
+                                anchors.leftMargin: 20
+                                width: ghostRow.implicitWidth + 28
+                                height: 34
+                                radius: 17
+                                color: "transparent"
+                                border.color: Qt.rgba(ghost.tone.r, ghost.tone.g, ghost.tone.b, 0.35)
+                                RowLayout {
+                                    id: ghostRow
+                                    anchors.centerIn: parent
+                                    spacing: 8
+                                    LevelMeter { level: ghost.mine ? backend.meLevel : backend.othersLevel; tone: ghost.tone; bars: 8; implicitHeight: 18 }
+                                    Label {
+                                        text: ghost.mine ? qsTr("You are speaking…") : qsTr("Others are speaking…")
+                                        color: ui.muted
+                                        font.pixelSize: 12
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             ColumnLayout {
@@ -343,10 +469,17 @@ Item {
         AssistantPanel {
             id: assistant
             objectName: "assistantPanel"
+            onCardPicked: (id) => page.locate(id)
             visible: backend.meetingAgent !== ""
             Layout.fillHeight: true
             Layout.preferredWidth: Math.max(320, Math.min(440, live.width * 0.38))
         }
         }
+    }
+
+    RenamePopup {
+        id: liveRename
+        objectName: "liveRename"
+        onRenamed: (person, name) => backend.rename("", person, name)
     }
 }

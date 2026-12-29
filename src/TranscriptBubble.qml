@@ -13,16 +13,25 @@ Item {
     required property real start
     required property bool question
     required property string agent
+    required property int questionId
+    required property string person
+    required property string name
+    required property int personIndex
     property bool animate: true
+    property bool highlighted: false
+    readonly property bool continues: ListView.view !== null && ListView.previousSection === ListView.section && index > 0
+    signal questionClicked(int questionId)
+    signal renameRequested(string person, string name, int number)
 
     readonly property bool mine: speaker === "voce"
-    readonly property string who: mine ? qsTr("You") : qsTr("Others")
+    readonly property string who: person !== "" ? (name !== "" ? name : qsTr("Person %1").arg(person.slice(1))) : mine ? qsTr("You") : qsTr("Others")
     readonly property bool answer: kind === "answer"
-    readonly property color tone: answer ? ui.success : mine ? ui.me : ui.others
-    readonly property real maxBubble: Math.min(width * 0.76, 680)
+    readonly property bool partial: kind === "partial"
+    readonly property color tone: answer ? ui.success : mine ? ui.me : Fmt.personTone(ui.others, personIndex)
+    readonly property real maxBubble: Math.min(width - 140, 720)
 
     width: ListView.view ? ListView.view.width : 480
-    implicitHeight: column.implicitHeight + 16
+    implicitHeight: column.implicitHeight + (continues ? 4 : 14)
 
     opacity: animate ? 0 : 1
     transform: Translate { id: shift }
@@ -35,65 +44,92 @@ Item {
 
     ColumnLayout {
         id: column
-        spacing: 6
-        width: Math.max(header.implicitWidth, bubble.Layout.preferredWidth)
+        spacing: 4
         anchors.top: parent.top
-        anchors.topMargin: 8
-        anchors.left: root.mine ? undefined : parent.left
-        anchors.right: root.mine ? parent.right : undefined
+        anchors.topMargin: root.continues ? 2 : 12
+        anchors.left: parent.left
+        anchors.right: parent.right
         anchors.leftMargin: 20
         anchors.rightMargin: 20
 
         RowLayout {
             id: header
+            visible: !root.continues
             spacing: 8
-            layoutDirection: root.mine ? Qt.RightToLeft : Qt.LeftToRight
-            Layout.alignment: root.mine ? Qt.AlignRight : Qt.AlignLeft
-
-            Rectangle {
-                Layout.preferredWidth: 22
-                Layout.preferredHeight: 22
-                radius: 11
-                gradient: Gradient {
-                    GradientStop { position: 0; color: Qt.lighter(root.tone, 1.2) }
-                    GradientStop { position: 1; color: root.tone }
-                }
-                Label {
-                    anchors.centerIn: parent
-                    visible: !root.answer
-                    text: root.who.charAt(0)
-                    color: ui.light ? "white" : ui.bg
-                    font.pixelSize: 11
-                    font.bold: true
-                }
-                Glyph {
-                    anchors.centerIn: parent
-                    visible: root.answer
-                    name: "sparkles"
-                    size: 13
-                    stroke: 1.8
-                    color: ui.light ? "white" : ui.bg
-                }
+            Glyph {
+                visible: root.answer
+                name: "sparkles"
+                size: 13
+                stroke: 1.8
+                color: root.tone
             }
             Label {
                 objectName: "speakerName"
                 text: root.answer ? root.agent : root.who
-                color: ui.text
+                color: root.tone
                 font.pixelSize: 13
                 font.weight: Font.DemiBold
+                HoverHandler { enabled: root.person !== ""; cursorShape: Qt.PointingHandCursor }
+                TapHandler { enabled: root.person !== ""; onTapped: root.renameRequested(root.person, root.name, parseInt(root.person.slice(1))) }
             }
             Label {
                 text: Fmt.clock(root.start)
                 color: ui.faint
                 font.pixelSize: 12
-                font.family: "monospace"
+                font.features: { "tnum": 1 }
+            }
+        }
+
+        RowLayout {
+            spacing: 8
+            Rectangle {
+                id: bubble
+                Layout.preferredWidth: Math.min(root.maxBubble, body.implicitWidth + 26)
+                Layout.preferredHeight: body.implicitHeight + 18
+                radius: Math.min(ui.radius * 1.5, 12)
+                color: Qt.tint(ui.surface, Qt.rgba(root.tone.r, root.tone.g, root.tone.b, root.partial ? 0.05 : ui.light ? 0.10 : 0.13))
+                border.width: root.highlighted ? 1.5 : root.partial ? 1 : 0
+                border.color: root.highlighted ? ui.warn : Qt.rgba(root.tone.r, root.tone.g, root.tone.b, 0.30)
+                Behavior on border.color { ColorAnimation { duration: 200 } }
+
+                Rectangle {
+                    objectName: "questionMark"
+                    visible: root.question
+                    anchors.left: parent.left
+                    anchors.top: parent.top
+                    anchors.bottom: parent.bottom
+                    anchors.margins: 6
+                    width: 3
+                    radius: 1.5
+                    color: ui.warn
+                }
+                HoverHandler { enabled: root.question; cursorShape: Qt.PointingHandCursor }
+                TapHandler { enabled: root.question; onTapped: root.questionClicked(root.questionId) }
+
+                Label {
+                    id: body
+                    anchors.fill: parent
+                    anchors.margins: 9
+                    anchors.leftMargin: 13
+                    anchors.rightMargin: 13
+                    text: root.text
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                    color: root.partial ? Qt.rgba(ui.text.r, ui.text.g, ui.text.b, 0.66) : ui.text
+                    font.pixelSize: 15
+                    lineHeight: 1.25
+                }
             }
             Rectangle {
+                objectName: "questionTag"
                 visible: root.question
-                Layout.preferredHeight: 20
+                Layout.alignment: Qt.AlignVCenter
+                Layout.preferredHeight: 22
                 Layout.preferredWidth: qRow.implicitWidth + 14
-                radius: 10
+                radius: 11
                 color: Qt.rgba(ui.warn.r, ui.warn.g, ui.warn.b, 0.16)
+                HoverHandler { cursorShape: Qt.PointingHandCursor }
+                TapHandler { onTapped: root.questionClicked(root.questionId) }
                 Row {
                     id: qRow
                     anchors.centerIn: parent
@@ -101,41 +137,6 @@ Item {
                     Glyph { name: "question"; size: 12; stroke: 2.2; color: ui.warn; anchors.verticalCenter: parent.verticalCenter }
                     Label { text: qsTr("Question"); color: ui.warn; font.pixelSize: 11; font.weight: Font.DemiBold }
                 }
-            }
-        }
-
-        Rectangle {
-            id: bubble
-            Layout.alignment: root.mine ? Qt.AlignRight : Qt.AlignLeft
-            Layout.preferredWidth: Math.min(root.maxBubble, body.implicitWidth + 30)
-            Layout.preferredHeight: body.implicitHeight + 22
-            radius: Math.min(ui.radius * 1.5, 14)
-            color: Qt.tint(ui.surface, Qt.rgba(root.tone.r, root.tone.g, root.tone.b, ui.light ? 0.08 : 0.10))
-            border.width: root.question ? 1.5 : 1
-            border.color: root.question ? ui.warn : Qt.rgba(root.tone.r, root.tone.g, root.tone.b, 0.28)
-
-            Rectangle {
-                visible: root.question
-                anchors.fill: parent
-                anchors.margins: -4
-                radius: parent.radius + 4
-                color: "transparent"
-                border.color: Qt.rgba(ui.warn.r, ui.warn.g, ui.warn.b, 0.18)
-                border.width: 3
-            }
-
-            Label {
-                id: body
-                anchors.fill: parent
-                anchors.margins: 11
-                anchors.leftMargin: 15
-                anchors.rightMargin: 15
-                text: root.text
-                textFormat: Text.PlainText
-                wrapMode: Text.Wrap
-                color: ui.text
-                font.pixelSize: 15
-                lineHeight: 1.2
             }
         }
     }

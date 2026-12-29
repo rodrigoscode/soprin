@@ -38,7 +38,41 @@ type Account interface {
 	Logout(ctx context.Context) error
 }
 
+type Speed string
+
+const (
+	SpeedFast     Speed = "fast"
+	SpeedBalanced Speed = "balanced"
+	SpeedSlow     Speed = "slow"
+)
+
+type Model struct {
+	ID          string
+	Label       string
+	Speed       Speed
+	Note        string
+	Recommended bool
+}
+
+type Catalog interface {
+	Models() []Model
+}
+
 type Provider interface {
 	Agent
 	Account
+	Catalog
+}
+
+// WHY: with no model marked, the first one listed wins, and with no catalog "" keeps the CLI's own default.
+func Recommended(models []Model) string {
+	for _, m := range models {
+		if m.Recommended {
+			return m.ID
+		}
+	}
+	if len(models) > 0 {
+		return models[0].ID
+	}
+	return ""
 }

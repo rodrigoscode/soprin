@@ -25,6 +25,17 @@ var _ agent.Provider = (*Client)(nil)
 
 func (c *Client) Name() string { return "claude" }
 
+// WHY: aliases always point at the newest model of each family. Speeds were measured with
+// a short meeting question through "claude -p" (Dec 2026): haiku ~2.8 s, sonnet ~3.5 s, opus ~5.4 s.
+func (c *Client) Models() []agent.Model {
+	return []agent.Model{
+		{ID: "haiku", Label: "Haiku", Speed: agent.SpeedFast, Recommended: true, Note: "o mais rápido; respostas curtas e boas em tempo real"},
+		{ID: "sonnet", Label: "Sonnet", Speed: agent.SpeedBalanced, Note: "um pouco mais lento, respostas mais elaboradas"},
+		{ID: "fable", Label: "Fable", Speed: agent.SpeedSlow, Note: "o mais capaz, para raciocínio difícil"},
+		{ID: "opus", Label: "Opus", Speed: agent.SpeedSlow, Note: "muito capaz, porém o mais lento"},
+	}
+}
+
 func (c *Client) Ask(ctx context.Context, p agent.Prompt) (string, error) {
 	args := []string{"-p", "--output-format", "text", "--tools", "", "--strict-mcp-config",
 		"--no-session-persistence", "--system-prompt", p.System}

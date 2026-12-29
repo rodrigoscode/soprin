@@ -11,16 +11,20 @@ import (
 	"time"
 
 	"soprin/internal/adapters/ffmpeg"
+	"soprin/internal/adapters/hyprland"
 	"soprin/internal/adapters/pulse"
 	"soprin/internal/adapters/store"
 	"soprin/internal/adapters/superwhisper"
+	"soprin/internal/adapters/wisprflow"
 	"soprin/internal/clock"
 	"soprin/internal/core/api"
 	"soprin/internal/core/assist"
 	"soprin/internal/core/events"
 	"soprin/internal/core/hub"
+	"soprin/internal/core/live"
 	"soprin/internal/core/meeting"
 	"soprin/internal/core/vad"
+	"soprin/internal/core/voice"
 )
 
 var errBusy = errors.New("já tem uma reunião gravando; pare antes de começar outra")
@@ -30,20 +34,28 @@ type host struct {
 	hub  *hub.Hub
 	clk  clock.Clock
 
-	mu   sync.Mutex
-	cur  *recording
-	last events.Status
+	mu     sync.Mutex
+	cur    *recording
+	last   events.Status
+	voices voiceModel
+	flow   *wisprflow.Flow
 }
 
 type recording struct {
-	sess *meeting.Session
-	asst *assist.Assistant
-	stop context.CancelFunc
-	done chan error
+	sess   *meeting.Session
+	asst   *assist.Assistant
+	prov   agentProvider
+	voices *voice.Identifier
+	stop   context.CancelFunc
+	done   chan error
 }
 
 func newHost(base string) *host {
-	return &host{base: base, hub: hub.New(), clk: clock.Real{}, last: events.Status{V: events.SchemaVersion}}
+	flow := wisprflow.New(clock.Real{})
+	if hyprland.Running() {
+		flow.Hide = func(ctx context.Context, pid int) error { return hyprland.Hide(ctx, pid, "Meeting Recorder") }
+	}
+	return &host{base: base, hub: hub.New(), clk: clock.Real{}, last: events.Status{V: events.SchemaVersion}, flow: flow}
 }
 
 func (h *host) Start(o api.StartOptions) (events.Status, error) {
@@ -85,7 +97,15 @@ func (h *host) begin(o api.StartOptions) (*recording, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
+	engine, err := engineFor(o, wisprflow.Installed())
+	if err != nil {
+		return nil, err
+	}
+	var lt live.Transcriber
 	tracks := tracksFor(o)
+	if engine == engineFlow {
+		lt, tracks = h.flow, nil
+	}
 
 	var prov agentProvider
 	if o.Agent != "" && o.Agent != "nenhum" {
@@ -108,22 +128,37 @@ func (h *host) begin(o api.StartOptions) (*recording, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := saveContext(st.Dir, o.Context); err != nil {
+		_ = st.Close()
+		return nil, err
+	}
 	listeners := []meeting.Listener{h.hub}
 	var asst *assist.Assistant
+	var prev previous
+	if prov != nil && o.Title != "" {
+		prev = previousMeeting(h.base, o.Title, st.Dir)
+	}
 	if prov != nil {
-		asst = assist.New(assist.Config{Mode: mode, Profile: profile, Auto: !o.Manual}, h.clk, prov, events.Tee{st, h.hub})
+		asst = assist.New(assist.Config{Mode: mode, Profile: profile, Context: o.Context, Previous: prev.notes, Auto: !o.Manual}, h.clk, prov, events.Tee{st, h.hub})
 		listeners = append(listeners, asst)
 	}
 	agentName := ""
 	if prov != nil {
 		agentName = prov.Name()
 	}
-	sess := meeting.New(meeting.Config{Title: name, Dir: st.Dir, PID: os.Getpid(), VAD: cfg, Listeners: listeners,
-		Agent: agentName, Mode: string(mode)},
-		h.clk, st, superwhisper.New(h.clk), tracks)
+	var ident *voice.Identifier
+	if lt == nil {
+		ident = h.identifier(o)
+	}
+	mcfg := meeting.Config{Title: name, Dir: st.Dir, PID: os.Getpid(), VAD: cfg, Listeners: listeners,
+		Agent: agentName, Mode: string(mode), Previous: prev.label, Live: lt}
+	if ident != nil {
+		mcfg.Voices = ident
+	}
+	sess := meeting.New(mcfg, h.clk, st, superwhisper.New(h.clk), tracks)
 
 	ctx, stop := context.WithCancel(context.Background())
-	rec := &recording{sess: sess, asst: asst, stop: stop, done: make(chan error, 1)}
+	rec := &recording{sess: sess, asst: asst, prov: prov, voices: ident, stop: stop, done: make(chan error, 1)}
 	h.mu.Lock()
 	if h.cur != nil {
 		h.mu.Unlock()
@@ -143,9 +178,43 @@ func (h *host) begin(o api.StartOptions) (*recording, error) {
 		h.cur = nil
 		h.mu.Unlock()
 		stop()
-		rec.done <- errors.Join(runErr, closeErr, convErr)
+		var notesErr error
+		fromFlow := false
+		if lt != nil && h.last.Lines > 0 {
+			fromFlow = h.flowNotes(st.Dir, name)
+		}
+		if !fromFlow && prov != nil && !o.NoNotes && h.last.Lines > 0 {
+			notesErr = h.autoNotes(notesJob{dir: st.Dir, template: o.Template, profile: profile, ag: prov}, name)
+		}
+		rec.done <- errors.Join(runErr, closeErr, convErr, notesErr)
 	}()
 	return rec, nil
+}
+
+const (
+	engineFlow         = "flow"
+	engineSuperwhisper = "superwhisper"
+)
+
+func engineFor(o api.StartOptions, flowInstalled bool) (string, error) {
+	switch o.Engine {
+	case "":
+		if o.File == "" && flowInstalled {
+			return engineFlow, nil
+		}
+		return engineSuperwhisper, nil
+	case engineSuperwhisper:
+		return engineSuperwhisper, nil
+	case engineFlow:
+		if o.File != "" {
+			return "", errors.New("o Wispr Flow grava o microfone e o som do computador; para um arquivo use -motor superwhisper")
+		}
+		if !flowInstalled {
+			return "", wisprflow.ErrNotInstalled
+		}
+		return engineFlow, nil
+	}
+	return "", fmt.Errorf("motor %q desconhecido: use flow ou superwhisper", o.Engine)
 }
 
 func tracksFor(o api.StartOptions) []meeting.Track {
@@ -236,14 +305,115 @@ func (h *host) Ask(ctx context.Context, text string) (events.Answer, error) {
 
 func (h *host) Meetings() ([]api.MeetingInfo, error) { return store.List(h.base) }
 
-func (h *host) Meeting(dir string) ([]events.Event, error) {
+func (h *host) Meeting(dir string) (api.MeetingDetail, error) {
 	if !store.Inside(h.base, dir) {
-		return nil, fmt.Errorf("%s não é uma reunião de %s", dir, h.base)
+		return api.MeetingDetail{}, fmt.Errorf("%s não é uma reunião de %s", dir, h.base)
 	}
-	return store.ReadEvents(dir)
+	evs, err := store.ReadEvents(dir)
+	if err != nil {
+		return api.MeetingDetail{}, err
+	}
+	refined := readRefined(dir)
+	if len(refined) > 0 {
+		evs = withRefined(evs, refined)
+	}
+	return api.MeetingDetail{Events: evs, Notes: readText(dir, notesFile), Context: readText(dir, contextFile), Names: readNames(dir), Refined: len(refined) > 0}, nil
+}
+
+const notesTimeout = 4 * time.Minute
+
+func (h *host) flowNotes(dir, title string) bool {
+	h.hub.Publish(events.NotesStart(h.clk.Now(), title, dir, flowTemplate))
+	fmt.Fprintln(os.Stderr, "soprin: esperando o resumo do Wispr Flow…")
+	ctx, cancel := context.WithTimeout(context.Background(), importTimeout)
+	defer cancel()
+	text, err := importFlow(ctx, h.flow, dir)
+	if err != nil || text == "" {
+		if err != nil && !errors.Is(err, wisprflow.ErrNoSummary) {
+			fmt.Fprintln(os.Stderr, "soprin:", err)
+		}
+		return false
+	}
+	h.hub.Publish(events.NotesReady(h.clk.Now(), title, dir, flowTemplate, text))
+	return true
+}
+
+func (h *host) autoNotes(j notesJob, title string) error {
+	name := j.template
+	h.hub.Publish(events.NotesStart(h.clk.Now(), title, j.dir, name))
+	fmt.Fprintln(os.Stderr, "soprin: escrevendo as notas da reunião…")
+	ctx, cancel := context.WithTimeout(context.Background(), notesTimeout)
+	defer cancel()
+	text, err := writeNotes(ctx, j)
+	if err != nil {
+		h.hub.Publish(events.NotesError(h.clk.Now(), title, j.dir, err))
+		return fmt.Errorf("notas: %w", err)
+	}
+	h.hub.Publish(events.NotesReady(h.clk.Now(), title, j.dir, name, text))
+	return nil
+}
+
+// WHY: an explicit agent wins; otherwise the one helping the meeting in progress answers, so the GUI need not know which.
+func (h *host) agentFor(name, model string) (agentProvider, error) {
+	if name == "" {
+		if rec := h.current(); rec != nil && rec.prov != nil {
+			return rec.prov, nil
+		}
+		name = "claude"
+	}
+	if name == "nenhum" {
+		return nil, api.ErrNoAssistant
+	}
+	return readyProvider(name, model)
+}
+
+func (h *host) Notes(ctx context.Context, dir, template, agentName, model string) (string, error) {
+	if !store.Inside(h.base, dir) {
+		return "", fmt.Errorf("%s não é uma reunião de %s", dir, h.base)
+	}
+	prov, err := h.agentFor(agentName, model)
+	if err != nil {
+		return "", err
+	}
+	title := filepath.Base(dir)
+	if evs, err := store.ReadEvents(dir); err == nil && len(evs) > 0 && evs[0].Meeting != nil {
+		title = evs[0].Meeting.Title
+	}
+	h.hub.Publish(events.NotesStart(h.clk.Now(), title, dir, template))
+	ctx, cancel := context.WithTimeout(ctx, notesTimeout)
+	defer cancel()
+	text, err := writeNotes(ctx, notesJob{dir: dir, template: template, ag: prov})
+	if err != nil {
+		h.hub.Publish(events.NotesError(h.clk.Now(), title, dir, err))
+		return "", err
+	}
+	h.hub.Publish(events.NotesReady(h.clk.Now(), title, dir, template, text))
+	return text, nil
+}
+
+func (h *host) Templates() []api.TemplateInfo { return templateInfos() }
+
+func (h *host) Mini() { h.hub.Publish(events.Mini(h.clk.Now())) }
+
+func (h *host) AskHistory(ctx context.Context, agentName, model, text string) (events.Answer, error) {
+	prov, err := h.agentFor(agentName, model)
+	if err != nil {
+		return events.Answer{}, err
+	}
+	return askHistory(ctx, h.clk, h.base, prov, text)
 }
 
 func (h *host) subscribe() (<-chan events.Event, func()) { return h.hub.Subscribe(512) }
+
+func saveContext(dir, text string) error {
+	if text = strings.TrimSpace(text); text == "" {
+		return nil
+	}
+	if err := os.WriteFile(filepath.Join(dir, "contexto.md"), []byte(text+"\n"), 0o600); err != nil {
+		return fmt.Errorf("contexto: %w", err)
+	}
+	return nil
+}
 
 func readProfile(paths []string) (string, error) {
 	var b strings.Builder

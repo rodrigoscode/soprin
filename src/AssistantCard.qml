@@ -16,6 +16,12 @@ Item {
     required property string error
     required property real latency
     required property bool mine
+    property bool highlighted: false
+    property int waited: 0
+    signal locate(int questionId)
+    readonly property bool hero: index === backend.assistant.featured
+    property bool expanded: hero
+    readonly property bool collapsed: !expanded && phase !== "thinking"
 
     width: ListView.view ? ListView.view.width : 380
     implicitHeight: card.height + 10
@@ -31,10 +37,17 @@ Item {
         width: parent.width - 24
         height: body.implicitHeight + 28
         radius: Math.min(ui.radius * 1.5, 14)
-        color: ui.surface
-        border.width: root.phase === "thinking" ? 1.5 : 1
-        border.color: root.phase === "thinking" ? ui.accent : root.phase === "failed" ? Qt.rgba(ui.danger.r, ui.danger.g, ui.danger.b, 0.5) : ui.border
+        color: root.hero ? Qt.tint(ui.surface, Qt.rgba(ui.accent.r, ui.accent.g, ui.accent.b, ui.light ? 0.05 : 0.07)) : ui.surface
+        border.width: root.phase === "thinking" || root.highlighted || root.hero ? 1.5 : 1
+        border.color: root.highlighted ? ui.warn : root.phase === "thinking" ? ui.accent : root.phase === "failed" ? Qt.rgba(ui.danger.r, ui.danger.g, ui.danger.b, 0.5)
+                    : root.hero ? Qt.rgba(ui.accent.r, ui.accent.g, ui.accent.b, 0.45) : ui.border
         Behavior on border.color { ColorAnimation { duration: 160 } }
+
+        TapHandler {
+            enabled: !root.hero && root.phase === "answered"
+            onTapped: root.expanded = !root.expanded
+        }
+        HoverHandler { enabled: !root.hero && root.phase === "answered"; cursorShape: Qt.PointingHandCursor }
 
         ColumnLayout {
             id: body
@@ -60,11 +73,20 @@ Item {
                     text: root.question
                     textFormat: Text.PlainText
                     wrapMode: Text.Wrap
-                    maximumLineCount: 4
+                    maximumLineCount: root.collapsed ? 1 : 4
                     elide: Text.ElideRight
-                    color: ui.text
+                    color: root.collapsed ? ui.muted : ui.text
                     font.pixelSize: 13
                     font.weight: Font.DemiBold
+                }
+                Glyph {
+                    visible: !root.hero && root.phase === "answered"
+                    Layout.alignment: Qt.AlignTop
+                    name: "chevron"
+                    size: 14
+                    color: ui.faint
+                    rotation: root.expanded ? 180 : 0
+                    Behavior on rotation { NumberAnimation { duration: 160 } }
                 }
             }
 
@@ -102,24 +124,36 @@ Item {
                         }
                     }
                 }
-                Label { Layout.leftMargin: 4; text: qsTr("Thinking…"); color: ui.muted; font.pixelSize: 13 }
+                Label {
+                    Layout.leftMargin: 4
+                    text: root.waited > 1 ? qsTr("Thinking… %1 s").arg(root.waited) : qsTr("Thinking…")
+                    color: ui.muted
+                    font.pixelSize: 13
+                }
+                Timer {
+                    running: root.phase === "thinking"
+                    interval: 1000
+                    repeat: true
+                    onRunningChanged: if (running) root.waited = 0
+                    onTriggered: root.waited++
+                }
             }
 
             Label {
                 objectName: "answerText"
                 Layout.fillWidth: true
-                visible: root.phase === "answered"
+                visible: root.phase === "answered" && !root.collapsed
                 text: root.html
                 textFormat: Text.StyledText
                 wrapMode: Text.Wrap
                 color: ui.text
-                font.pixelSize: 14
-                lineHeight: 1.25
+                font.pixelSize: root.hero ? 16 : 14
+                lineHeight: 1.3
             }
 
             RowLayout {
                 Layout.fillWidth: true
-                visible: root.phase === "answered"
+                visible: root.phase === "answered" && !root.collapsed
                 spacing: 6
                 Label {
                     Layout.fillWidth: true
@@ -127,6 +161,13 @@ Item {
                     color: ui.faint
                     font.pixelSize: 11
                     elide: Text.ElideRight
+                }
+                IconButton {
+                    visible: !root.mine && root.questionId > 0
+                    glyph: "lines"
+                    size: 26
+                    tip: qsTr("Show in the transcript")
+                    onClicked: root.locate(root.questionId)
                 }
                 IconButton { glyph: "copy"; size: 26; tip: qsTr("Copy the answer"); onClicked: backend.copyText(root.answer) }
             }

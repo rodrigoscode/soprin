@@ -8,6 +8,7 @@ class AssistantModel : public QAbstractListModel {
     Q_OBJECT
     Q_PROPERTY(int count READ count NOTIFY countChanged)
     Q_PROPERTY(int thinking READ thinking NOTIFY thinkingChanged)
+    Q_PROPERTY(int featured READ featured NOTIFY thinkingChanged)
 
 public:
     enum Role { IdRole = Qt::UserRole + 1, QuestionRole, AnswerRole, HtmlRole, AgentRole, StateRole, ErrorRole, LatencyRole, TimeRole, MineRole };
@@ -31,11 +32,13 @@ public:
     QHash<int, QByteArray> roleNames() const override;
     int count() const { return int(m_cards.size()); }
     int thinking() const;
+    int featured() const;
     const QList<Card> &cards() const { return m_cards; }
 
     bool apply(const QJsonObject &event);
     void clear();
     Q_INVOKABLE QString plainText() const;
+    Q_INVOKABLE int rowOf(int questionId) const { return questionId > 0 ? find(questionId) : -1; }
 
     static QString html(const QString &text);
 

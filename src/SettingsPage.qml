@@ -40,7 +40,7 @@ Flickable {
         width: Math.min(page.width - 48, 720)
         spacing: 10
 
-        Label { text: qsTr("Settings"); font.pixelSize: 22; font.weight: Font.DemiBold; color: ui.text }
+        Label { text: qsTr("Settings"); font.family: ui.display; font.pixelSize: 30; font.weight: Font.Medium; color: ui.text }
 
         Section { text: qsTr("APPEARANCE") }
         RowLayout {
@@ -348,6 +348,135 @@ Flickable {
                 text: qsTr("These apply from the next recording.")
                 color: ui.warn
                 font.pixelSize: 12
+            }
+        }
+
+        Section { text: qsTr("NOTES") }
+        Card {
+            RowLayout {
+                Layout.fillWidth: true
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 2
+                    Label { text: qsTr("Write notes when recording stops"); color: ui.text; font.pixelSize: 14 }
+                    Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        text: qsTr("The assistant turns the transcript into notes with decisions, actions and open questions, saved next to the meeting.")
+                        color: ui.muted
+                        font.pixelSize: 12
+                    }
+                }
+                Switch {
+                    objectName: "autoNotes"
+                    checked: backend.autoNotes
+                    onToggled: backend.autoNotes = checked
+                }
+            }
+            Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: ui.border }
+            RowLayout {
+                Layout.fillWidth: true
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 2
+                    Label { text: qsTr("Template"); color: ui.text; font.pixelSize: 14 }
+                    Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        text: qsTr("Automatic follows the kind of conversation. Your own templates are .md files in ~/.config/soprin/modelos.")
+                        color: ui.muted
+                        font.pixelSize: 12
+                    }
+                }
+                ComboBox {
+                    objectName: "templateBox"
+                    Layout.preferredWidth: 180
+                    textRole: "label"
+                    valueRole: "name"
+                    model: [{ name: "", label: qsTr("Automatic") }].concat(backend.templates)
+                    currentIndex: Math.max(0, indexOfValue(backend.notesTemplate))
+                    onActivated: backend.notesTemplate = currentValue
+                    Material.roundedScale: ui.radius
+                }
+            }
+        }
+
+        Section { text: qsTr("VOICES") }
+        Card {
+            objectName: "voicesCard"
+            RowLayout {
+                Layout.fillWidth: true
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 2
+                    Label { text: qsTr("Tell apart the people in the call"); color: ui.text; font.pixelSize: 14 }
+                    Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        text: qsTr("Others becomes Person 1, Person 2… by the sound of each voice. It runs on this computer and never delays the transcript.")
+                        color: ui.muted
+                        font.pixelSize: 12
+                    }
+                }
+                Switch {
+                    objectName: "separateVoices"
+                    checked: backend.separateVoices
+                    onToggled: backend.separateVoices = checked
+                }
+            }
+            Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: ui.border }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 10
+                Rectangle {
+                    Layout.preferredWidth: 8
+                    Layout.preferredHeight: 8
+                    radius: 4
+                    color: backend.voices.ready ? ui.success : ui.warn
+                }
+                Label {
+                    objectName: "voicesState"
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    text: backend.voicesBusy ? qsTr("Downloading the voice model…")
+                        : backend.voices.ready ? qsTr("Ready")
+                        : !backend.voices.model ? qsTr("The voice model is not on this computer yet (%1 MB).").arg(backend.voices.model_mb || 25)
+                        : qsTr("Not working: %1").arg(backend.voices.error || "")
+                    color: ui.text
+                    font.pixelSize: 13
+                }
+                BusyIndicator { running: backend.voicesBusy; visible: running; Layout.preferredWidth: 22; Layout.preferredHeight: 22 }
+                Button {
+                    objectName: "downloadVoices"
+                    visible: !backend.voices.model && !backend.voicesBusy
+                    text: qsTr("Download")
+                    highlighted: true
+                    onClicked: backend.downloadVoices()
+                }
+            }
+            Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: ui.border; visible: knownRow.visible }
+            RowLayout {
+                id: knownRow
+                Layout.fillWidth: true
+                visible: (backend.voices.known || []).length > 0
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 2
+                    Label { text: qsTr("Remembered voices"); color: ui.text; font.pixelSize: 14 }
+                    Label {
+                        objectName: "knownVoices"
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        text: (backend.voices.known || []).join(", ")
+                        color: ui.muted
+                        font.pixelSize: 12
+                    }
+                }
+                Button {
+                    flat: true
+                    text: qsTr("Forget all")
+                    onClicked: backend.forgetVoices()
+                }
             }
         }
     }

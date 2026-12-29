@@ -24,6 +24,16 @@ var _ agent.Provider = (*Client)(nil)
 
 func (c *Client) Name() string { return "codex" }
 
+// WHY: IDs come from codex's models_cache.json. Speeds were measured with a short meeting
+// question through "codex exec" (Dec 2026): luna ~4 s, 6.2-sol ~5 s, 6.3-astra ~7.6 s.
+func (c *Client) Models() []agent.Model {
+	return []agent.Model{
+		{ID: "gpt-6-luna", Label: "GPT-6 Luna", Speed: agent.SpeedFast, Recommended: true, Note: "rápido e barato; bom para respostas curtas"},
+		{ID: "gpt-6.2-sol", Label: "GPT-6.2 Sol", Speed: agent.SpeedBalanced, Note: "o do dia a dia do Codex, um pouco mais lento"},
+		{ID: "gpt-6.3-astra", Label: "GPT-6.3 Astra", Speed: agent.SpeedSlow, Note: "o mais capaz, quase o dobro do tempo"},
+	}
+}
+
 func (c *Client) Ask(ctx context.Context, p agent.Prompt) (string, error) {
 	f, err := os.CreateTemp("", "soprin-codex-*.txt")
 	if err != nil {

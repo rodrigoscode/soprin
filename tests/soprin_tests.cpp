@@ -241,6 +241,32 @@ private slots:
         QCOMPARE(m.plainText(), QString("[00:00:01] Outros: Bom dia. Como foi o deploy?\n[00:00:05] Você: Tranquilo."));
     }
 
+    void transcriptWritesTheLineBeingSpokenWordByWord() {
+        TranscriptModel m;
+        auto partial = [](const char *speaker, const char *person, const char *text) {
+            return QJsonObject{{"type", "utterance.partial"},
+                               {"utterance", QJsonObject{{"speaker", speaker}, {"person", person}, {"label", "x"}, {"text", text}, {"start", 1}}}};
+        };
+        QVERIFY(m.apply(partial("voce", "", "Está func")));
+        QVERIFY(m.apply(partial("voce", "", "Está funcionando")));
+        QCOMPARE(m.count(), 1);
+        QCOMPARE(m.index(0).data(TranscriptModel::KindRole).toString(), QString("partial"));
+        QCOMPARE(m.index(0).data(TranscriptModel::TextRole).toString(), QString("Está funcionando"));
+        QVERIFY(m.apply(partial("outros", "p1", "Oi")));
+        QCOMPARE(m.count(), 2);
+        QCOMPARE(m.writing(), QStringList({"voce", "outros"}));
+        QVERIFY2(m.plainText().isEmpty(), "a line still being spoken is not part of the transcript yet");
+        QVERIFY(m.apply(utterance("voce", "Você", "Está funcionando.", 1)));
+        QCOMPARE(m.count(), 2);
+        QCOMPARE(m.index(0).data(TranscriptModel::KindRole).toString(), QString("utterance"));
+        QCOMPARE(m.index(0).data(TranscriptModel::TextRole).toString(), QString("Está funcionando."));
+        QCOMPARE(m.index(0).data(TranscriptModel::GroupRole).toString(), QString("voce/"));
+        QCOMPARE(m.index(1).data(TranscriptModel::GroupRole).toString(), QString("outros/p1"));
+        QVERIFY(m.apply(partial("outros", "p1", "")));
+        QCOMPARE(m.count(), 1);
+        QCOMPARE(m.plainText(), QString("[00:00:01] Você: Está funcionando."));
+    }
+
     void levelsMapRmsToAMeter() {
         QCOMPARE(Backend::levelFromRms(0), 0.0);
         QVERIFY(Backend::levelFromRms(30) < 0.05);
@@ -256,7 +282,7 @@ private slots:
         Backend backend(&core, &settings);
         backend.setPauseMs(350);
         backend.setSystemAudio(false);
-        backend.start("  Daily ");
+        backend.start("  Daily ", "pauta");
         QVERIFY(backend.starting());
         QTRY_VERIFY(backend.recording());
         QVERIFY(!backend.starting());
@@ -269,6 +295,7 @@ private slots:
         QCOMPARE(opts["mode"].toString(), QString("reuniao"));
         QCOMPARE(opts["manual"].toBool(), false);
         QVERIFY(!opts.contains("profile"));
+        QVERIFY2(!opts.contains("context"), "without an assistant nobody reads the context");
         QCOMPARE(settings.value("record/pauseMs").toInt(), 350);
     }
 
@@ -281,13 +308,39 @@ private slots:
         backend.setMode("entrevista");
         backend.setAutoAnswer(false);
         backend.setProfile("~/cv.md\n\n  ~/vaga.md  \n");
-        backend.start("Entrevista");
+        backend.start("Entrevista", "  Vaga de Go na Acme\n");
         const QJsonObject opts = core.requests.last()["start"].toObject();
+        QCOMPARE(opts["context"].toString(), QString("Vaga de Go na Acme"));
         QCOMPARE(opts["agent"].toString(), QString("grok"));
         QCOMPARE(opts["mode"].toString(), QString("entrevista"));
         QCOMPARE(opts["manual"].toBool(), true);
         QCOMPARE(opts["profile"].toArray(), (QJsonArray{"~/cv.md", "~/vaga.md"}));
         QCOMPARE(settings.value("assist/mode").toString(), QString("entrevista"));
+    }
+
+    void backendSendsTheChosenModelOrTheRecommendedOne() {
+        QTemporaryDir dir;
+        QSettings settings(dir.filePath("s.ini"), QSettings::IniFormat);
+        FakeCore core;
+        const QJsonArray models{QJsonObject{{"id", "sonnet"}, {"label", "Sonnet"}, {"speed", "balanced"}},
+                                QJsonObject{{"id", "haiku"}, {"label", "Haiku"}, {"speed", "fast"}, {"recommended", true}}};
+        core.replies["agents"] = {{"ok", true},
+                                  {"agents", QJsonArray{QJsonObject{{"name", "claude"}, {"label", "Claude"}, {"logged_in", true}, {"models", models}}}}};
+        Backend backend(&core, &settings);
+        QTRY_COMPARE(backend.agents().size(), 1);
+        QCOMPARE(backend.agentModels()["claude"].toString(), QString("haiku"));
+        backend.start("a");
+        QCOMPARE(core.requests.last()["start"].toObject()["model"].toString(), QString("haiku"));
+
+        QSignalSpy changed(&backend, &Backend::agentModelsChanged);
+        backend.setAgentModel("claude", "sonnet");
+        QCOMPARE(changed.count(), 1);
+        QCOMPARE(settings.value("assist/model/claude").toString(), QString("sonnet"));
+        QCOMPARE(backend.modelFor("claude"), QString("sonnet"));
+
+        settings.setValue("assist/model/claude", "modelo-que-sumiu");
+        QCOMPARE(backend.modelFor("claude"), QString("haiku"));
+        QCOMPARE(backend.modelFor("nenhum"), QString());
     }
 
     void backendPicksTheFirstSignedInAgentUntilOneIsChosen() {
@@ -391,9 +444,237 @@ private slots:
         QCOMPARE(m.plainText(), QString("> Quem faz o deploy?\nVocê.\n\n> Resuma\nTudo certo."));
     }
 
+    void aDismissedCandidateLeavesNoCardAndTheAnswerShowsTheRewrittenQuestion() {
+        QTemporaryDir dir;
+        QSettings settings(dir.filePath("s.ini"), QSettings::IniFormat);
+        FakeCore core;
+        Backend backend(&core, &settings);
+        core.send(utterance("outros", "Outros", "Como?", 3));
+        core.send({{"type", "assist.start"}, {"question", QJsonObject{{"id", 1}, {"speaker", "outros"}, {"text", "Como?"}}}});
+        QCOMPARE(backend.assistant()->thinking(), 1);
+        core.send({{"type", "assist.dismissed"}, {"question", QJsonObject{{"id", 1}, {"speaker", "outros"}, {"text", "Como?"}}}});
+        QCOMPARE(backend.assistant()->count(), 0);
+        QCOMPARE(backend.assistant()->thinking(), 0);
+        QCOMPARE(backend.questions(), 0);
+        QVERIFY2(backend.error().isEmpty(), "a dismissed line is the assistant working, not an error");
+
+        core.send(utterance("outros", "Outros", "nesse fluxo?", 6));
+        core.send({{"type", "assist.start"}, {"question", QJsonObject{{"id", 2}, {"speaker", "outros"}, {"text", "nesse fluxo?"}}}});
+        core.send({{"type", "question.detected"}, {"question", QJsonObject{{"id", 2}, {"speaker", "outros"}, {"text", "nesse fluxo?"}}}});
+        core.send({{"type", "assist.answer"}, {"answer", QJsonObject{{"question_id", 2}, {"question", "Como garantir idempotência nesse fluxo?"}, {"text", "- id único"}}}});
+        QCOMPARE(backend.questions(), 1);
+        QCOMPARE(backend.assistant()->count(), 1);
+        QCOMPARE(backend.assistant()->cards().first().question, QString("Como garantir idempotência nesse fluxo?"));
+    }
+
     void answersBecomeSafeRichText() {
         QCOMPARE(AssistantModel::html("- use **id único**\n\n* <b>sem</b> html\n1. passo"),
                  QString("•&nbsp;&nbsp;use <b>id único</b><br>•&nbsp;&nbsp;&lt;b&gt;sem&lt;/b&gt; html<br>•&nbsp;&nbsp;passo"));
+    }
+
+    void backendKeepsTheSummaryAndWhatItRemembers() {
+        QTemporaryDir dir;
+        QSettings settings(dir.filePath("s.ini"), QSettings::IniFormat);
+        FakeCore core;
+        Backend backend(&core, &settings);
+        core.send({{"type", "meeting.start"}, {"meeting", QJsonObject{{"title", "Sprint 42"}, {"dir", "/r/42"}, {"agent", "claude"}, {"previous", "Sprint 41 · 14/12"}}}});
+        QCOMPARE(backend.previous(), QString("Sprint 41 · 14/12"));
+        core.send({{"type", "summary.updated"}, {"summary", QJsonObject{{"text", "**Ações**\n- rollback"}, {"lines", 40}}}});
+        QCOMPARE(backend.summary(), QString("**Ações**\n- rollback"));
+        core.send({{"type", "meeting.stop"}});
+        core.send({{"type", "meeting.start"}, {"meeting", QJsonObject{{"title", "Outra"}, {"dir", "/r/outra"}}}});
+        QVERIFY2(backend.summary().isEmpty() && backend.previous().isEmpty(), "a new meeting starts with no summary and no memory of the last one");
+    }
+
+    void backendFollowsTheNotesWrittenAfterTheMeeting() {
+        QTemporaryDir dir;
+        QSettings settings(dir.filePath("s.ini"), QSettings::IniFormat);
+        FakeCore core;
+        core.replies["meeting"] = {{"ok", true}, {"events", QJsonArray{}}, {"notes", "## Antigas"}, {"context", "pauta"}};
+        Backend backend(&core, &settings);
+        backend.openMeeting("/r/a");
+        QTRY_COMPARE(backend.historyNotes(), QString("## Antigas"));
+        QCOMPARE(backend.historyContext(), QString("pauta"));
+        const QJsonObject meeting{{"title", "Daily"}, {"dir", "/r/a"}};
+        core.send({{"type", "notes.start"}, {"meeting", meeting}, {"notes", QJsonObject{{"template", "geral"}}}});
+        QCOMPARE(backend.notesState(), QString("writing"));
+        QCOMPARE(backend.notesTitle(), QString("Daily"));
+        core.send({{"type", "notes.ready"}, {"meeting", meeting}, {"notes", QJsonObject{{"template", "geral"}, {"text", "## Novas"}}}});
+        QCOMPARE(backend.notesState(), QString("ready"));
+        QCOMPARE(backend.historyNotes(), QString("## Novas"));
+        core.send({{"type", "notes.error"}, {"meeting", meeting}, {"error", QJsonObject{{"message", "timeout"}}}});
+        QCOMPARE(backend.notesState(), QString("failed"));
+
+        backend.setAgent("grok");
+        core.replies["notes"] = {{"ok", true}, {"notes", "## Daily"}};
+        backend.writeNotes("/r/a", "daily");
+        const QJsonObject req = core.requests.last();
+        QCOMPARE(req["cmd"].toString(), QString("notes"));
+        QCOMPARE(req["template"].toString(), QString("daily"));
+        QCOMPARE(req["agent"].toString(), QString("grok"));
+        QTRY_COMPARE(backend.historyNotes(), QString("## Daily"));
+        QCOMPARE(backend.notesState(), QString("ready"));
+    }
+
+    void backendSendsTheNotesSettingsWhenItStarts() {
+        QTemporaryDir dir;
+        QSettings settings(dir.filePath("s.ini"), QSettings::IniFormat);
+        FakeCore core;
+        Backend backend(&core, &settings);
+        backend.start("a");
+        QJsonObject opts = core.requests.last()["start"].toObject();
+        QVERIFY2(!opts.contains("template") && !opts.contains("no_notes"), "by default the core picks the template from the mode and writes notes");
+        backend.dismissError();
+        Backend other(&core, &settings);
+        other.setNotesTemplate("1-1");
+        other.setAutoNotes(false);
+        other.start("b");
+        opts = core.requests.last()["start"].toObject();
+        QCOMPARE(opts["template"].toString(), QString("1-1"));
+        QCOMPARE(opts["no_notes"].toBool(), true);
+    }
+
+    void backendAsksAboutEveryMeeting() {
+        QTemporaryDir dir;
+        QSettings settings(dir.filePath("s.ini"), QSettings::IniFormat);
+        FakeCore core;
+        core.replies["ask"] = {{"ok", true}, {"answer", QJsonObject{{"text", "- Na daily de 11/12"}}}};
+        Backend backend(&core, &settings);
+        backend.setAgent("claude");
+        backend.recall("  quem cuida do banco?  ");
+        const QJsonObject req = core.requests.last();
+        QCOMPARE(req["scope"].toString(), QString("history"));
+        QCOMPARE(req["text"].toString(), QString("quem cuida do banco?"));
+        QVERIFY(backend.recalling());
+        QTRY_COMPARE(backend.recallAnswer(), QString("- Na daily de 11/12"));
+        QVERIFY(!backend.recalling());
+        backend.clearRecall();
+        QVERIFY(backend.recallQuestion().isEmpty());
+    }
+
+    void backendShowsWhoIsStillBeingTranscribed() {
+        QTemporaryDir dir;
+        QSettings settings(dir.filePath("s.ini"), QSettings::IniFormat);
+        FakeCore core;
+        Backend backend(&core, &settings);
+        core.send({{"type", "meeting.start"}, {"meeting", QJsonObject{{"title", "x"}, {"dir", "/r/x"}}}});
+        core.send({{"type", "audio.level"}, {"level", QJsonObject{{"speaker", "outros"}, {"rms", 8000}}}});
+        QVERIFY(backend.pendingOthers());
+        QVERIFY(!backend.pendingMe());
+        core.send(utterance("outros", "Outros", "Tudo certo?", 1));
+        QVERIFY2(!backend.pendingOthers(), "the sentence arrived, so nothing is pending for that speaker");
+        core.send({{"type", "audio.level"}, {"level", QJsonObject{{"speaker", "voce"}, {"rms", 8000}}}});
+        QVERIFY(backend.pendingMe());
+        core.send({{"type", "meeting.stop"}});
+        QVERIFY(!backend.pendingMe());
+    }
+
+    void backendTogglesTheCompactWindowFromTheSocket() {
+        QTemporaryDir dir;
+        QSettings settings(dir.filePath("s.ini"), QSettings::IniFormat);
+        FakeCore core;
+        Backend backend(&core, &settings);
+        core.send({{"type", "ui.mini"}});
+        QVERIFY(backend.mini());
+        core.send({{"type", "ui.mini"}});
+        QVERIFY(!backend.mini());
+    }
+
+    void transcriptMeasuresWhoTalked() {
+        TranscriptModel m;
+        QJsonObject me = utterance("voce", "Você", "um dois três quatro", 0);
+        auto u = me["utterance"].toObject();
+        u["end"] = 30;
+        me["utterance"] = u;
+        QJsonObject them = utterance("outros", "Outros", "Qual o prazo?", 30);
+        u = them["utterance"].toObject();
+        u["end"] = 40;
+        them["utterance"] = u;
+        m.apply(me);
+        m.apply(them);
+        m.apply({{"type", "question.detected"}, {"question", QJsonObject{{"id", 7}, {"speaker", "outros"}, {"text", "Qual o prazo?"}}}});
+        QCOMPARE(m.meSeconds(), 30.0);
+        QCOMPARE(m.othersSeconds(), 10.0);
+        QCOMPARE(m.meWords(), 4);
+        QCOMPARE(m.end(), 40.0);
+        QCOMPARE(m.rowOfQuestion(7), 1);
+        QCOMPARE(m.rowOfQuestion(8), -1);
+    }
+
+    void theNewestAnswerStaysFeatured() {
+        AssistantModel m;
+        m.apply({{"type", "question.detected"}, {"question", QJsonObject{{"id", 1}, {"text", "A?"}}}});
+        QCOMPARE(m.featured(), 0);
+        m.apply({{"type", "assist.answer"}, {"answer", QJsonObject{{"question_id", 1}, {"text", "a"}}}});
+        m.apply({{"type", "question.detected"}, {"question", QJsonObject{{"id", 2}, {"text", "B?"}}}});
+        QCOMPARE(m.featured(), 1);
+        QCOMPARE(m.rowOf(2), 0);
+        QCOMPARE(m.rowOf(0), -1);
+    }
+
+    void transcriptKnowsWhoSpoke() {
+        TranscriptModel m;
+        auto said = [&](const char *person, const char *label, double start, double end) {
+            QJsonObject u{{"speaker", "outros"}, {"label", label}, {"text", "oi"}, {"start", start}, {"end", end}};
+            if (*person)
+                u["person"] = person;
+            m.apply({{"type", "utterance"}, {"utterance", u}});
+        };
+        QSignalSpy people(&m, &TranscriptModel::peopleChanged);
+        said("", "Outros", 0, 1);
+        said("p2", "Ana", 1, 4);
+        said("p1", "Pessoa 1", 4, 6);
+        said("p2", "Ana", 6, 7);
+        QVERIFY(people.count() >= 2);
+        const QVariantList list = m.people();
+        QCOMPARE(list.size(), 2);
+        QCOMPARE(list[0].toMap()["id"].toString(), QString("p2"));
+        QCOMPARE(list[0].toMap()["name"].toString(), QString("Ana"));
+        QCOMPARE(list[0].toMap()["seconds"].toDouble(), 4.0);
+        QVERIFY2(list[1].toMap()["name"].toString().isEmpty(), "\"Pessoa 1\" is the core's Portuguese placeholder; the window translates it");
+        QCOMPARE(list[1].toMap()["number"].toInt(), 1);
+        QCOMPARE(m.data(m.index(0), TranscriptModel::PersonIndexRole).toInt(), -1);
+        QCOMPARE(m.data(m.index(2), TranscriptModel::PersonIndexRole).toInt(), 1);
+
+        m.setName("p1", "Bruno");
+        QCOMPARE(m.data(m.index(2), TranscriptModel::NameRole).toString(), QString("Bruno"));
+        QVERIFY(m.plainText().contains("Bruno: oi"));
+        m.setName("p2", "");
+        QVERIFY2(m.data(m.index(1), TranscriptModel::NameRole).toString().isEmpty(), "clearing a name goes back to the number, even for a remembered voice");
+        m.clear();
+        QVERIFY(m.people().isEmpty());
+    }
+
+    void backendRenamesAPersonInTheMeetingShown() {
+        QTemporaryDir dir;
+        QSettings settings(dir.filePath("s.ini"), QSettings::IniFormat);
+        FakeCore core;
+        QJsonObject u{{"speaker", "outros"}, {"person", "p1"}, {"label", "Pessoa 1"}, {"text", "oi"}, {"start", 1}, {"end", 3}};
+        core.replies["meeting"] = {{"v", 1}, {"ok", true}, {"events", QJsonArray{QJsonObject{{"type", "utterance"}, {"utterance", u}}}}, {"names", QJsonObject{{"p1", "Ana"}}}};
+        core.replies["voices"] = {{"v", 1}, {"ok", true}, {"voices", QJsonObject{{"ready", true}, {"known", QJsonArray{"Ana"}}}}};
+        Backend backend(&core, &settings);
+        backend.openMeeting("/r/a");
+        QTRY_COMPARE(backend.history()->people().size(), 1);
+        QCOMPARE(backend.history()->people().first().toMap()["name"].toString(), QString("Ana"));
+        QTRY_VERIFY(backend.voices()["ready"].toBool());
+
+        backend.rename("/r/a", "p1", " Bia ");
+        const QJsonObject sent = core.requests.last();
+        QCOMPARE(sent["cmd"].toString(), QString("rename"));
+        QCOMPARE(sent["dir"].toString(), QString("/r/a"));
+        QCOMPARE(sent["person"].toString(), QString("p1"));
+        QCOMPARE(sent["name"].toString(), QString("Bia"));
+        QTRY_COMPARE(backend.history()->people().first().toMap()["name"].toString(), QString("Bia"));
+
+        core.send({{"type", "person.named"}, {"meeting", QJsonObject{{"dir", "/r/a"}}}, {"person", QJsonObject{{"id", "p1"}, {"name", "Carla"}}}});
+        QCOMPARE(backend.history()->people().first().toMap()["name"].toString(), QString("Carla"));
+        core.send({{"type", "person.named"}, {"meeting", QJsonObject{{"dir", "/r/outra"}}}, {"person", QJsonObject{{"id", "p1"}, {"name", "Zé"}}}});
+        QCOMPARE(backend.history()->people().first().toMap()["name"].toString(), QString("Carla"));
+
+        QVERIFY(backend.separateVoices());
+        backend.setSeparateVoices(false);
+        backend.start("x");
+        QCOMPARE(core.requests.last()["start"].toObject()["no_voices"].toBool(), true);
     }
 
     void backendFollowsTheEvents() {
@@ -497,6 +778,14 @@ private slots:
         QTRY_VERIFY(backend.questions() >= 2);
         QTest::qWait(300);
         QVERIFY(backend.recording());
+        auto partialRows = [&] {
+            const TranscriptModel &live = *qobject_cast<TranscriptModel *>(backend.transcript()->sourceModel());
+            int n = 0;
+            for (const auto &l : live.lines())
+                n += l.kind == "partial";
+            return n;
+        };
+        QTRY_VERIFY2_WITH_TIMEOUT(partialRows() == 1, "the demo writes the next line word by word, like Wispr Flow", 4000);
     }
 
     void appearanceSwitchesAndRemembers() {
@@ -734,6 +1023,16 @@ private slots:
             QTest::keyClick(window, c);
         QTest::keyClick(window, Qt::Key_Space);
         QVERIFY(!backend.recording());
+        auto *contextField = item(window->contentItem(), "contextField");
+        QVERIFY(contextField);
+        QVERIFY(contextField->isVisible());
+        contextField->forceActiveFocus();
+        for (const char c : QByteArray("Pauta Q3"))
+            QTest::keyClick(window, c);
+        QVERIFY2(!backend.recording(), "Space typed in the context field started the recording");
+        QVERIFY2(!window->findChild<QObject *>("confirmQuit")->property("opened").toBool(), "Q typed in the context field opened the quit dialog");
+        QCOMPARE(contextField->property("text").toString(), QString("Pauta Q3"));
+        title->forceActiveFocus();
         QTest::keyClick(window, Qt::Key_Return);
         QTRY_VERIFY(backend.recording());
         QCOMPARE(backend.title(), QString("Kickoff"));
@@ -774,8 +1073,29 @@ private slots:
         QTRY_VERIFY(!confirm->property("visible").toBool());
         QVERIFY(backend.recording());
 
+        QTest::keyClick(window, Qt::Key_S);
+        QTRY_VERIFY(item(window->contentItem(), "summaryView")->isVisible());
+        QTest::keyClick(window, Qt::Key_S);
+        QTRY_VERIFY(!item(window->contentItem(), "summaryView")->isVisible());
+        QVERIFY2(!item(window->contentItem(), "navLive")->property("text").toString().isEmpty(), "the nav keeps its label for the tooltip");
+        QCOMPARE(item(window->contentItem(), "sidebar")->property("width").toReal() < 120, true);
+        QTest::keyClick(window, Qt::Key_M);
+        QTRY_VERIFY(backend.mini());
+        QQuickWindow *mini = nullptr;
+        for (QWindow *w : QGuiApplication::topLevelWindows())
+            if (w->objectName() == "miniWindow")
+                mini = qobject_cast<QQuickWindow *>(w);
+        QVERIFY(mini);
+        QTRY_VERIFY(mini->isVisible());
+        QTRY_VERIFY(!item(mini->contentItem(), "miniAnswer")->property("text").toString().isEmpty());
+        backend.setMini(false);
+        QTRY_VERIFY(!mini->isVisible());
+        window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(window));
+
         QTest::keyClick(window, Qt::Key_Space);
         QTRY_VERIFY(!backend.recording());
+        QCOMPARE(contextField->property("text").toString(), QString());
 
         QTest::keyClick(window, '2', Qt::ControlModifier);
         auto *list = item(window->contentItem(), "meetingList");
@@ -784,6 +1104,21 @@ private slots:
         QTRY_COMPARE(backend.historyDir(), QString("/demo/Revisão da sprint 41"));
         backend.openMeeting("/demo/1:1 com a Marina");
         QTRY_COMPARE(item(window->contentItem(), "historyTitle")->property("text").toString(), QString("1:1 com a Marina"));
+
+        QTest::keyClick(window, Qt::Key_T);
+        QQuickItem *person = nullptr;
+        QTRY_VERIFY((person = item(window->contentItem(), "person_p2")) && person->isVisible());
+        QCOMPARE(backend.history()->people().first().toMap()["name"].toString(), QString("Marina"));
+        QTest::mouseClick(window, Qt::LeftButton, {}, person->mapToScene(QPointF(person->width() / 2, person->height() / 2)).toPoint());
+        auto *rename = window->findChild<QObject *>("historyRename");
+        QVERIFY(rename);
+        QTRY_VERIFY(rename->property("opened").toBool());
+        for (const char c : QByteArray("Bia"))
+            QTest::keyClick(window, c);
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_VERIFY(!rename->property("visible").toBool());
+        QTRY_COMPARE(backend.history()->people().at(1).toMap()["name"].toString(), QString("Bia"));
+        QTRY_VERIFY(backend.voices()["known"].toStringList().contains("Bia"));
 
         QTest::keyClick(window, 't', Qt::ControlModifier);
         QCOMPARE(ui.mode(), QString("light"));

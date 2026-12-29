@@ -62,8 +62,11 @@ func soprin_request(reqJSON *C.char) *C.char {
 	resp := api.Fail(errors.New("pedido inválido"))
 	if json.Unmarshal([]byte(C.GoString(reqJSON)), &req) == nil {
 		timeout := 10 * time.Second
-		if req.Cmd == api.CmdAsk || req.Cmd == api.CmdStart {
+		switch req.Cmd {
+		case api.CmdAsk, api.CmdStart:
 			timeout = 2 * time.Minute
+		case api.CmdNotes:
+			timeout = notesTimeout + 10*time.Second
 		}
 		r, err := call(req, timeout)
 		resp = r

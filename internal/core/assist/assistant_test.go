@@ -108,6 +108,61 @@ func TestAutoAnswersQuestionsFromOthersOnly(t *testing.T) {
 	}
 }
 
+type replies []string
+
+func (r *replies) Name() string { return "roteiro" }
+
+func (r *replies) Ask(context.Context, agent.Prompt) (string, error) {
+	next := (*r)[0]
+	*r = (*r)[1:]
+	return next, nil
+}
+
+func TestTheAgentDismissesWhatIsNotAQuestionForTheUser(t *testing.T) {
+	ag := &replies{"SEM PERGUNTA", "PERGUNTA: Como garantir idempotência nesse fluxo?\n- use **id único**"}
+	a, out := newTest(Config{Auto: true}, ag)
+	say(a, events.Others, "Como?")
+	_ = a.Flush(context.Background())
+	say(a, events.Others, "Como você garantiria idempotência")
+	_ = a.Flush(context.Background())
+
+	gone := out.of(events.TypeDismissed)
+	if len(gone) != 1 || gone[0].Question.ID != 1 || gone[0].Question.Text != "Como?" {
+		t.Fatalf("dispensadas: %+v", gone)
+	}
+	if errs := out.of(events.TypeAssistError); len(errs) != 0 {
+		t.Fatalf("dispensar não é erro: %+v", errs)
+	}
+	qs, ans := out.of(events.TypeQuestion), out.of(events.TypeAnswer)
+	if len(qs) != 1 || qs[0].Question.ID != 2 {
+		t.Fatalf("só a pergunta confirmada vira question.detected: %+v", qs)
+	}
+	if len(ans) != 1 || ans[0].Answer.Question != "Como garantir idempotência nesse fluxo?" || ans[0].Answer.Text != "- use **id único**" {
+		t.Fatalf("resposta: %+v", ans[0].Answer)
+	}
+}
+
+func TestAConfirmationWithoutAnswerIsAnError(t *testing.T) {
+	a, out := newTest(Config{Auto: true}, &replies{"PERGUNTA: Qual o prazo?"})
+	say(a, events.Others, "Qual o prazo?")
+	_ = a.Flush(context.Background())
+	if errs := out.of(events.TypeAssistError); len(errs) != 1 || errs[0].Error.Message != ErrEmptyAnswer.Error() {
+		t.Fatalf("erros: %+v", errs)
+	}
+}
+
+func TestPickingAQuestionAlwaysGetsAnAnswer(t *testing.T) {
+	a, out := newTest(Config{}, &replies{"SEM PERGUNTA"})
+	say(a, events.Others, "Como?")
+	if _, err := a.Answer(0); err != nil {
+		t.Fatal(err)
+	}
+	_ = a.Flush(context.Background())
+	if len(out.of(events.TypeDismissed)) != 0 || len(out.of(events.TypeAnswer)) != 1 {
+		t.Fatal("quem escolheu a pergunta foi o usuário; o agente não pode dispensar")
+	}
+}
+
 func TestManualModeWaitsForAnAnswerRequest(t *testing.T) {
 	ag := &fakeAgent{}
 	a, out := newTest(Config{Auto: false}, ag)
@@ -212,5 +267,26 @@ func TestAskAnnouncesTheUsersQuestion(t *testing.T) {
 	starts := out.of(events.TypeAssistStart)
 	if len(starts) != 1 || starts[0].Question.ID != 0 || starts[0].Question.Speaker != events.Me || starts[0].Question.Text != "Resuma a reunião" {
 		t.Fatalf("starts=%+v", starts)
+	}
+}
+
+func TestTheMeetingContextReachesTheAgent(t *testing.T) {
+	ag := &fakeAgent{}
+	a, _ := newTest(Config{Profile: "Dev Go", Context: "Pauta: migração do banco. Participantes: Ana (DBA)"}, ag)
+	if _, err := a.Ask(context.Background(), "quem cuida do banco?"); err != nil {
+		t.Fatal(err)
+	}
+	sys := ag.prompts[0].System
+	for _, want := range []string{"Sobre esta reunião", "migração do banco", "Ana (DBA)", "Sobre o usuário:\nDev Go"} {
+		if !strings.Contains(sys, want) {
+			t.Errorf("o prompt de sistema não tem %q:\n%s", want, sys)
+		}
+	}
+}
+
+func TestNoMeetingContextLeavesNoEmptySection(t *testing.T) {
+	p := BuildPrompt(Meeting, About{Meeting: "  \n "}, nil, Request{Trigger: Asked, Question: "x"})
+	if strings.Contains(p.System, "Sobre esta reunião") {
+		t.Errorf("contexto vazio virou seção no prompt:\n%s", p.System)
 	}
 }

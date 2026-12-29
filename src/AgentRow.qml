@@ -14,6 +14,10 @@ RowLayout {
     Layout.fillWidth: true
     spacing: 14
 
+    function speedName(speed: string): string {
+        return speed === "fast" ? qsTr("fast") : speed === "balanced" ? qsTr("balanced") : qsTr("slow")
+    }
+
     Rectangle {
         Layout.preferredWidth: 38
         Layout.preferredHeight: 38
@@ -60,6 +64,27 @@ RowLayout {
             color: row.modelData.error ? ui.danger : ui.faint
             font.pixelSize: 12
         }
+    }
+
+    ComboBox {
+        id: modelBox
+        objectName: "agentModel-" + row.modelData.name
+        readonly property var options: (row.modelData.models || []).map(m => ({
+            id: m.id,
+            text: m.label + " · " + row.speedName(m.speed) + (m.recommended ? " ★" : "")
+        }))
+        visible: row.signedIn && options.length > 0
+        Layout.preferredWidth: 230
+        textRole: "text"
+        valueRole: "id"
+        model: options
+        currentIndex: Math.max(0, options.findIndex(o => o.id === backend.agentModels[row.modelData.name]))
+        onActivated: backend.setAgentModel(row.modelData.name, currentValue)
+        focusPolicy: Qt.NoFocus
+        Material.roundedScale: ui.radius
+        ToolTip.visible: hovered
+        ToolTip.delay: 400
+        ToolTip.text: qsTr("Model for the answers. ★ is the fastest one that still answers well in real time.")
     }
 
     BusyIndicator {

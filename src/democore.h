@@ -22,6 +22,7 @@ public:
 private:
     QJsonObject event(const QString &type, double t) const;
     QString label(const char *speaker) const;
+    QJsonObject utterance(int index, double start, double end) const;
     QString answerFor(const QString &question) const;
     void beginMeeting(const QString &title);
     void step();
@@ -39,9 +40,12 @@ private:
     double m_t = 0;
     QTimer m_lines;
     QTimer m_levels;
+    QTimer m_typing;
+    int m_typed = 0;
     QJsonArray m_events;
     QString m_agent;
     bool m_auto = true;
     QHash<QString, int> m_agentState;
     QList<QPair<int, QString>> m_questions;
+    QStringList m_known{QStringLiteral("Marina")};
 };

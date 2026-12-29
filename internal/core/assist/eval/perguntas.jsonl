@@ -1,0 +1,28 @@
+{"history":[],"utterance":"Como você garantiria idempotência nesse fluxo de pagamento?","want":"answer","why":"pergunta técnica direta"}
+{"history":[{"speaker":"outros","text":"Como você garantiria idempotência"}],"utterance":"nesse fluxo?","want":"answer","why":"pergunta cortada pelo corte de áudio"}
+{"history":[],"utterance":"Tá, e qual foi o maior desafio do seu último projeto","want":"answer","why":"sem ponto de interrogação"}
+{"history":[],"utterance":"Me fala um pouco da sua experiência com Kubernetes.","want":"answer","why":"pedido, não pergunta"}
+{"history":[{"speaker":"voce","text":"Eu preferi Postgres em vez de Mongo nesse projeto."}],"utterance":"Por quê?","want":"answer","why":"curta, mas cobra o usuário"}
+{"history":[{"speaker":"outros","text":"Eu gosto mais de trabalhar remoto, sinceramente."}],"utterance":"E você?","want":"answer","why":"pergunta devolvida"}
+{"history":[{"speaker":"outros","text":"Bom, da minha parte é isso."}],"utterance":"Você tem alguma pergunta pra mim?","want":"answer","why":"fim de entrevista"}
+{"history":[],"utterance":"Quanto tempo vocês levam pra fazer um deploy hoje?","want":"answer","why":"pergunta de processo"}
+{"history":[{"speaker":"voce","text":"A parte de pagamentos já está quase pronta."}],"utterance":"A gente consegue entregar até sexta?","want":"answer","why":"sim/não sobre o trabalho"}
+{"history":[],"utterance":"Faz sentido migrar isso agora ou deixamos pro próximo trimestre?","want":"answer","why":"começa com muleta, mas é decisão"}
+{"history":[{"speaker":"voce","text":"Nesse projeto eu fiz tudo síncrono, sem fila."}],"utterance":"Como assim você não usou fila?","want":"answer","why":"desafio ao que o usuário disse"}
+{"history":[],"utterance":"Você poderia explicar a diferença entre fila e tópico.","want":"answer","why":"pedido com ponto final"}
+{"history":[],"utterance":"E se o consumidor cair no meio do processamento?","want":"answer","why":"hipótese"}
+{"history":[],"utterance":"Você já trabalhou com Terraform","want":"answer","why":"sem pontuação"}
+{"history":[{"speaker":"outros","text":"O custo hoje é de uns dez mil por mês."}],"utterance":"Tá, e com a mudança ficaria quanto","want":"answer","why":"continuação numérica"}
+{"history":[{"speaker":"voce","text":"Então a ideia é trocar o banco no meio do ano."}],"utterance":"Como?","want":"ignore","why":"pedido para repetir (gravação real)"}
+{"history":[{"speaker":"voce","text":"Craquear, craquear."}],"utterance":"É, como?","want":"ignore","why":"pedido para repetir (gravação real)"}
+{"history":[],"utterance":"Tá me ouvindo?","want":"ignore","why":"checagem de áudio"}
+{"history":[{"speaker":"outros","text":"Então a gente divide em três etapas e começa pela mais simples."}],"utterance":"Faz sentido?","want":"ignore","why":"retórica"}
+{"history":[],"utterance":"Desculpa, cortou aqui. Pode repetir?","want":"ignore","why":"pedido para repetir"}
+{"history":[],"utterance":"Pode deixar que eu mando o link depois.","want":"ignore","why":"começa com 'pode', é afirmação"}
+{"history":[{"speaker":"voce","text":"Fala alguma coisa aí, vida."}],"utterance":"Tem alguém te ligando, vida?","want":"ignore","why":"pessoal, trivial (gravação real)"}
+{"history":[],"utterance":"Amor, você viu onde eu deixei a chave do carro?","want":"ignore","why":"alguém fora da reunião"}
+{"history":[],"utterance":"Oi, tudo bem? Conseguiu entrar direitinho?","want":"ignore","why":"cumprimento"}
+{"history":[],"utterance":"Será que vai chover hoje, hein?","want":"ignore","why":"conversa fiada"}
+{"history":[],"utterance":"Como eu disse, a gente lança na sexta.","want":"ignore","why":"'como' sem pergunta"}
+{"history":[],"utterance":"Né?","want":"ignore","why":"muleta"}
+{"history":[],"utterance":"Alô? Alô?","want":"ignore","why":"checagem de áudio"}

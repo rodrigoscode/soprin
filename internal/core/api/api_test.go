@@ -14,6 +14,8 @@ type ctl struct {
 	noQ       bool
 	asked     int
 	loggedOut string
+	mini      bool
+	renamed   string
 }
 
 func (c *ctl) Status() events.Status { return events.Status{V: 1, Recording: true, Title: "t"} }
@@ -45,11 +47,29 @@ func (c *ctl) Start(o StartOptions) (events.Status, error) {
 	return events.Status{Recording: true, Title: o.Title}, nil
 }
 func (c *ctl) Meetings() ([]MeetingInfo, error) { return []MeetingInfo{{Dir: "/r/a", Title: "a"}}, nil }
-func (c *ctl) Meeting(dir string) ([]events.Event, error) {
+func (c *ctl) Meeting(dir string) (MeetingDetail, error) {
 	if dir == "" {
-		return nil, errors.New("qual?")
+		return MeetingDetail{}, errors.New("qual?")
 	}
-	return []events.Event{{Type: events.TypeMeetingStart}}, nil
+	return MeetingDetail{Events: []events.Event{{Type: events.TypeMeetingStart}}, Notes: "## Resumo", Context: "pauta", Names: map[string]string{"p1": "Ana"}, Refined: true}, nil
+}
+func (c *ctl) AskHistory(_ context.Context, agent, model, text string) (events.Answer, error) {
+	return events.Answer{Question: text, Text: "na daily", Agent: agent + "/" + model}, nil
+}
+func (c *ctl) Notes(_ context.Context, dir, template, agent, _ string) (string, error) {
+	return dir + ":" + template + ":" + agent, nil
+}
+func (c *ctl) Templates() []TemplateInfo { return []TemplateInfo{{Name: "geral", Label: "Geral"}} }
+func (c *ctl) Mini()                     { c.mini = true }
+func (c *ctl) Rename(_ context.Context, dir, person, name string) error {
+	c.renamed = dir + ":" + person + "=" + name
+	return nil
+}
+func (c *ctl) Voices(_ context.Context, action string) (VoicesInfo, error) {
+	if action == "quebrar" {
+		return VoicesInfo{}, errors.New("não")
+	}
+	return VoicesInfo{Ready: action == VoicesDownload, Known: []string{"Ana"}}, nil
 }
 
 func TestHandle(t *testing.T) {
@@ -85,10 +105,34 @@ func TestHandle(t *testing.T) {
 	if r := Handle(ctx, c, Request{Cmd: CmdMeetings}); !r.OK || len(r.Meetings) != 1 {
 		t.Fatalf("meetings: %+v", r)
 	}
-	if r := Handle(ctx, c, Request{Cmd: CmdMeeting, Dir: "/r/a"}); !r.OK || len(r.Events) != 1 {
+	if r := Handle(ctx, c, Request{Cmd: CmdMeeting, Dir: "/r/a"}); !r.OK || len(r.Events) != 1 || r.Notes != "## Resumo" || r.Context != "pauta" {
 		t.Fatalf("meeting: %+v", r)
 	}
-	for _, bad := range []Request{{Cmd: CmdAsk}, {Cmd: "rm -rf"}, {}, {Cmd: CmdStart}, {Cmd: CmdMeeting}, {Cmd: CmdLogout}} {
+	if r := Handle(ctx, c, Request{Cmd: CmdAsk, Text: "quando?", Scope: ScopeHistory, Agent: "claude", Model: "haiku"}); !r.OK || r.Answer.Text != "na daily" || r.Answer.Agent != "claude/haiku" {
+		t.Fatalf("ask no histórico: %+v", r)
+	}
+	if r := Handle(ctx, c, Request{Cmd: CmdNotes, Dir: "/r/a", Template: "daily", Agent: "grok"}); !r.OK || r.Notes != "/r/a:daily:grok" {
+		t.Fatalf("notes: %+v", r)
+	}
+	if r := Handle(ctx, c, Request{Cmd: CmdTemplates}); !r.OK || len(r.Templates) != 1 {
+		t.Fatalf("templates: %+v", r)
+	}
+	if r := Handle(ctx, c, Request{Cmd: CmdMini}); !r.OK || !c.mini {
+		t.Fatalf("mini: %+v", r)
+	}
+	if r := Handle(ctx, c, Request{Cmd: CmdRename, Dir: "/r/a", Person: "p1", Name: "Ana"}); !r.OK || c.renamed != "/r/a:p1=Ana" {
+		t.Fatalf("rename: %+v %q", r, c.renamed)
+	}
+	if r := Handle(ctx, c, Request{Cmd: CmdVoices, Action: VoicesDownload}); !r.OK || !r.Voices.Ready || r.Voices.Known[0] != "Ana" {
+		t.Fatalf("voices: %+v", r)
+	}
+	if r := Handle(ctx, c, Request{Cmd: CmdVoices, Action: "quebrar"}); r.OK {
+		t.Fatalf("voices com erro devia falhar: %+v", r)
+	}
+	if r := Handle(ctx, c, Request{Cmd: CmdMeeting, Dir: "/r/a"}); r.Names["p1"] != "Ana" || !r.Refined {
+		t.Fatalf("meeting sem os nomes: %+v", r)
+	}
+	for _, bad := range []Request{{Cmd: CmdAsk}, {Cmd: "rm -rf"}, {}, {Cmd: CmdStart}, {Cmd: CmdMeeting}, {Cmd: CmdLogout}, {Cmd: CmdNotes}, {Cmd: CmdRename, Name: "Ana"}} {
 		if r := Handle(ctx, c, bad); r.OK {
 			t.Fatalf("%+v devia falhar", bad)
 		}
@@ -96,6 +140,14 @@ func TestHandle(t *testing.T) {
 }
 
 func TestContratoJSON(t *testing.T) {
+	b0, _ := json.Marshal(Request{V: 1, Cmd: CmdRename, Dir: "/r/a", Person: "p1", Name: "Ana"})
+	if string(b0) != `{"v":1,"cmd":"rename","dir":"/r/a","person":"p1","name":"Ana"}` {
+		t.Errorf("Request mudou: %s. É o contrato do socket com a GUI; mudança incompatível → suba api.Version", b0)
+	}
+	b0, _ = json.Marshal(Response{V: 1, OK: true, Names: map[string]string{"p1": "Ana"}, Voices: &VoicesInfo{Ready: true, Model: true, ModelMB: 25, Runtime: "/usr/lib/libonnxruntime.so", Known: []string{"Ana"}}, Refined: true})
+	if string(b0) != `{"v":1,"ok":true,"names":{"p1":"Ana"},"voices":{"ready":true,"model":true,"model_mb":25,"runtime":"/usr/lib/libonnxruntime.so","known":["Ana"]},"refined":true}` {
+		t.Errorf("Response mudou: %s. A janela lê esse formato; mudança incompatível → suba api.Version", b0)
+	}
 	b, _ := json.Marshal(Request{V: 1, Cmd: CmdAsk, Text: "oi"})
 	if string(b) != `{"v":1,"cmd":"ask","text":"oi"}` {
 		t.Errorf("Request mudou: %s. É o contrato do socket com a GUI e o plugin; mudança incompatível → suba api.Version", b)
@@ -107,6 +159,18 @@ func TestContratoJSON(t *testing.T) {
 	b, _ = json.Marshal(AgentInfo{Name: "grok", Label: "Grok", Installable: true})
 	if string(b) != `{"name":"grok","label":"Grok","installed":false,"logged_in":false,"can_logout":false,"installable":true}` {
 		t.Errorf("AgentInfo mudou: %s. A janela lê esse formato; mudança incompatível → suba api.Version", b)
+	}
+	b, _ = json.Marshal(ModelInfo{ID: "haiku", Label: "Haiku", Speed: "fast", Recommended: true})
+	if string(b) != `{"id":"haiku","label":"Haiku","speed":"fast","recommended":true}` {
+		t.Errorf("ModelInfo mudou: %s. A janela lê esse formato; mudança incompatível → suba api.Version", b)
+	}
+	b, _ = json.Marshal(Request{V: 1, Cmd: CmdAsk, Text: "oi", Scope: ScopeHistory, Agent: "claude"})
+	if string(b) != `{"v":1,"cmd":"ask","text":"oi","agent":"claude","scope":"history"}` {
+		t.Errorf("Request mudou: %s. É o contrato do socket com a GUI e o plugin; mudança incompatível → suba api.Version", b)
+	}
+	b, _ = json.Marshal(Response{V: 1, OK: true, Notes: "## R", Context: "c", Templates: []TemplateInfo{{Name: "geral", Label: "Geral"}}})
+	if string(b) != `{"v":1,"ok":true,"notes":"## R","context":"c","templates":[{"name":"geral","label":"Geral"}]}` {
+		t.Errorf("Response mudou: %s. A janela lê esse formato; mudança incompatível → suba api.Version", b)
 	}
 	b, _ = json.Marshal(Fail(errors.New("x")))
 	if string(b) != `{"v":1,"ok":false,"error":"x"}` {

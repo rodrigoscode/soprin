@@ -64,6 +64,53 @@ func WritePCM(w io.Writer, s []int16) error {
 	return binary.Write(w, binary.LittleEndian, s)
 }
 
+func ReadWAV(r io.Reader) ([]int16, error) {
+	var riff [12]byte
+	if _, err := io.ReadFull(r, riff[:]); err != nil {
+		return nil, err
+	}
+	if string(riff[0:4]) != "RIFF" || string(riff[8:12]) != "WAVE" {
+		return nil, errors.New("não é um WAV")
+	}
+	var fmtOK bool
+	for {
+		var hdr [8]byte
+		if _, err := io.ReadFull(r, hdr[:]); err != nil {
+			return nil, err
+		}
+		size := int64(binary.LittleEndian.Uint32(hdr[4:]))
+		switch string(hdr[0:4]) {
+		case "fmt ":
+			b := make([]byte, size)
+			if _, err := io.ReadFull(r, b); err != nil {
+				return nil, err
+			}
+			if len(b) < 16 || binary.LittleEndian.Uint16(b[2:]) != 1 || binary.LittleEndian.Uint32(b[4:]) != SampleRate || binary.LittleEndian.Uint16(b[14:]) != 16 {
+				return nil, errors.New("WAV fora do formato do soprin (16 kHz, mono, 16 bits)")
+			}
+			fmtOK = true
+		case "data":
+			if !fmtOK {
+				return nil, errors.New("WAV sem o bloco fmt")
+			}
+			b := make([]byte, size)
+			n, err := io.ReadFull(r, b)
+			if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) {
+				return nil, err
+			}
+			s := make([]int16, n/2)
+			for i := range s {
+				s[i] = int16(binary.LittleEndian.Uint16(b[2*i:]))
+			}
+			return s, nil
+		default:
+			if _, err := io.CopyN(io.Discard, r, size+size%2); err != nil {
+				return nil, err
+			}
+		}
+	}
+}
+
 func WriteWAV(w io.Writer, s []int16) error {
 	dataLen := uint32(len(s) * 2)
 	hdr := []any{

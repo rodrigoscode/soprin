@@ -5,23 +5,24 @@ import (
 	"unicode"
 )
 
-func DetectQuestion(text string) (string, bool) {
+// WHY: the gate only spends an agent call; the agent, reading the conversation, decides
+// whether the line asks something of the user (see triageRules). So the gate errs toward
+// letting a line through: dropping a real question here is the one mistake nothing fixes.
+func Candidate(text string) (string, bool) {
 	sentences := splitSentences(text)
 	for i := len(sentences) - 1; i >= 0; i-- {
 		s := sentences[i]
 		words := normalize(s)
-		if len(words) == 0 || rhetorical[strings.Join(words, " ")] {
+		if len(words) == 0 || backchannel[strings.Join(words, " ")] {
 			continue
 		}
-		if strings.HasSuffix(s, "?") && len(words) >= 2 {
+		if strings.HasSuffix(s, "?") {
 			return s, true
 		}
-		if startsWith(words, requests) {
+		if opens(words, requests) {
 			return s, true
 		}
-		// WHY: the transcriber punctuates well but sometimes drops a sentence's final mark;
-		// an interrogative opener only counts then, since a "." means it judged a statement.
-		if !strings.ContainsAny(s[len(s)-1:], ".!") && startsWith(words, interrogatives) {
+		if !strings.ContainsAny(s[len(s)-1:], ".!") && (opens(words, interrogatives) || closes(words)) {
 			return s, true
 		}
 	}
@@ -40,34 +41,25 @@ var requests = phrases(
 	"conta pra gente", "conte", "explique", "explica", "descreva", "imagine que",
 )
 
-var notQuestion = phrases(
-	"como eu disse", "como eu falei", "como falei", "como disse", "como voce sabe",
-	"como voce viu", "como voce disse", "como voce falou", "como a gente viu", "como a gente falou",
-	"como sempre", "como assim", "quando eu", "onde eu", "pode ser", "pode deixar", "o que eu",
-	"quem sabe",
-)
-
-var rhetorical = map[string]bool{
-	"ne": true, "certo": true, "ok": true, "entendeu": true, "beleza": true, "sabe": true,
-	"tudo bem": true, "pode ser": true, "faz sentido": true, "ta bom": true, "ta": true,
-	"tranquilo": true, "combinado": true, "alo": true, "oi": true, "me ouve": true,
-	"ta me ouvindo": true, "consegue me ouvir": true, "da pra ouvir": true,
+var backchannel = map[string]bool{
+	"ne": true, "ok": true, "beleza": true, "certo": true, "ta": true, "uhum": true, "aham": true,
+	"hum": true, "ah": true, "tudo bem": true, "ta bom": true, "entendi": true, "alo": true,
 }
 
 var fillers = map[string]bool{
 	"e": true, "entao": true, "ta": true, "ok": true, "beleza": true, "legal": true, "certo": true,
 	"agora": true, "bom": true, "olha": true, "entendi": true, "perfeito": true, "otimo": true,
 	"show": true, "hum": true, "ah": true, "tipo": true, "mas": true, "bem": true, "aham": true,
-	"uhum": true, "interessante": true, "joia": true, "massa": true, "agora sim": true,
+	"uhum": true, "interessante": true, "joia": true, "massa": true, "ai": true, "pois": true,
 }
 
-func startsWith(words []string, openers [][]string) bool {
+func closes(words []string) bool {
+	return hasPrefix(words[len(words)-1:], interrogatives)
+}
+
+func opens(words []string, openers [][]string) bool {
 	for i := range words {
-		rest := words[i:]
-		if hasPrefix(rest, notQuestion) {
-			return false
-		}
-		if hasPrefix(rest, openers) {
+		if hasPrefix(words[i:], openers) {
 			return true
 		}
 		if !fillers[words[i]] {

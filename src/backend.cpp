@@ -21,9 +21,11 @@ Backend::Backend(Core *core, QSettings *settings, QObject *parent)
     connect(&m_decay, &QTimer::timeout, this, [this] {
         m_meLevel *= 0.82;
         m_othersLevel *= 0.82;
+        heard(m_heardMe, false);
         if (m_meLevel < 0.01 && m_othersLevel < 0.01) {
             m_meLevel = m_othersLevel = 0;
-            m_decay.stop();
+            if (!m_pendingMe && !m_pendingOthers)
+                m_decay.stop();
         }
         emit levelsChanged();
     });
@@ -31,6 +33,185 @@ Backend::Backend(Core *core, QSettings *settings, QObject *parent)
     syncStatus();
     refreshMeetings();
     refreshAgents();
+    refreshTemplates();
+    refreshVoices();
+}
+
+// WHY: a sentence shows up only after the pause that closes it and the transcription; for that long the speaker counts as still being transcribed.
+bool Backend::pending(const QDateTime &heard) {
+    return heard.isValid() && heard.msecsTo(QDateTime::currentDateTimeUtc()) < 15000;
+}
+
+void Backend::heard(QDateTime &when, bool loud) {
+    if (loud)
+        when = QDateTime::currentDateTimeUtc();
+    const bool me = pendingMe(), others = pendingOthers();
+    if (me != m_pendingMe || others != m_pendingOthers) {
+        m_pendingMe = me;
+        m_pendingOthers = others;
+        emit pendingChanged();
+    }
+}
+
+void Backend::setMini(bool on) {
+    if (on == m_mini)
+        return;
+    m_mini = on;
+    emit miniChanged();
+}
+
+QString Backend::notesTemplate() const { return m_settings->value("notes/template").toString(); }
+void Backend::setNotesTemplate(const QString &name) {
+    if (name == notesTemplate())
+        return;
+    m_settings->setValue("notes/template", name);
+    emit settingsChanged();
+}
+bool Backend::separateVoices() const { return m_settings->value("voices/separate", true).toBool(); }
+void Backend::setSeparateVoices(bool on) {
+    if (on == separateVoices())
+        return;
+    m_settings->setValue("voices/separate", on);
+    emit settingsChanged();
+}
+
+void Backend::rename(const QString &dir, const QString &person, const QString &name) {
+    const QString target = dir.isEmpty() ? m_dir : dir;
+    m_core->request({{"v", 1}, {"cmd", "rename"}, {"dir", target}, {"person", person}, {"name", name.trimmed()}},
+                    [this, target, person, name](const QJsonObject &r) {
+                        if (failed(r))
+                            return;
+                        named(target, person, name.trimmed());
+                        refreshVoices();
+                    });
+}
+
+void Backend::named(const QString &dir, const QString &person, const QString &name) {
+    if (m_recording && dir == m_dir)
+        m_live.setName(person, name);
+    if (dir == m_historyDir)
+        m_history.setName(person, name);
+}
+
+void Backend::refreshVoices() { voicesRequest({}); }
+void Backend::downloadVoices() { voicesRequest(QStringLiteral("download")); }
+void Backend::forgetVoices() { voicesRequest(QStringLiteral("forget")); }
+
+void Backend::voicesRequest(const QString &action) {
+    QJsonObject req{{"v", 1}, {"cmd", "voices"}};
+    if (!action.isEmpty()) {
+        req["action"] = action;
+        m_voicesBusy = true;
+        emit voicesChanged();
+    }
+    m_core->request(req, [this, action](const QJsonObject &r) {
+        m_voicesBusy = false;
+        if (r["ok"].toBool())
+            m_voices = r["voices"].toObject().toVariantMap();
+        else if (!action.isEmpty())
+            failed(r);
+        emit voicesChanged();
+    });
+}
+
+bool Backend::autoNotes() const { return m_settings->value("notes/auto", true).toBool(); }
+void Backend::setAutoNotes(bool on) {
+    if (on == autoNotes())
+        return;
+    m_settings->setValue("notes/auto", on);
+    emit settingsChanged();
+}
+
+void Backend::refreshTemplates() {
+    m_core->request({{"v", 1}, {"cmd", "templates"}}, [this](const QJsonObject &r) {
+        if (!r["ok"].toBool())
+            return;
+        m_templates = r["templates"].toArray().toVariantList();
+        emit templatesChanged();
+    });
+}
+
+void Backend::writeNotes(const QString &dir, const QString &templateName) {
+    if (dir.isEmpty() || m_notesState == "writing")
+        return;
+    QJsonObject req{{"v", 1}, {"cmd", "notes"}, {"dir", dir}, {"agent", agent()}};
+    if (!templateName.isEmpty())
+        req["template"] = templateName;
+    if (const QString model = modelFor(agent()); !model.isEmpty())
+        req["model"] = model;
+    m_notesDir = dir;
+    m_notesState = "writing";
+    emit notesChanged();
+    m_core->request(req, [this, dir](const QJsonObject &r) {
+        if (dir != m_notesDir)
+            return;
+        if (failed(r)) {
+            m_notesState = "failed";
+            emit notesChanged();
+            return;
+        }
+        m_notesState = "ready";
+        emit notesChanged();
+        if (dir == m_historyDir) {
+            m_historyNotes = r["notes"].toString();
+            emit historyChanged();
+        }
+    });
+}
+
+void Backend::recall(const QString &question) {
+    const QString q = question.trimmed();
+    if (q.isEmpty() || m_recalling)
+        return;
+    m_recallQuestion = q;
+    m_recallAnswer.clear();
+    m_recalling = true;
+    emit recallChanged();
+    QJsonObject req{{"v", 1}, {"cmd", "ask"}, {"text", q}, {"scope", "history"}, {"agent", agent()}};
+    if (const QString model = modelFor(agent()); !model.isEmpty())
+        req["model"] = model;
+    m_core->request(req, [this, q](const QJsonObject &r) {
+        if (q != m_recallQuestion)
+            return;
+        m_recalling = false;
+        if (r["ok"].toBool())
+            m_recallAnswer = r["answer"].toObject()["text"].toString();
+        else
+            m_recallAnswer = r["error"].toString(tr("The recorder did not answer"));
+        emit recallChanged();
+    });
+}
+
+void Backend::clearRecall() {
+    m_recallQuestion.clear();
+    m_recallAnswer.clear();
+    m_recalling = false;
+    emit recallChanged();
+}
+
+int Backend::liveRowOfQuestion(int questionId) const {
+    const int row = m_live.rowOfQuestion(questionId);
+    if (row < 0)
+        return -1;
+    return m_transcriptFilter.mapFromSource(m_live.index(row)).row();
+}
+
+void Backend::onNotesEvent(const QString &type, const QJsonObject &e) {
+    const QJsonObject m = e["meeting"].toObject();
+    m_notesDir = m["dir"].toString();
+    m_notesTitle = m["title"].toString();
+    if (type == "notes.start") {
+        m_notesState = "writing";
+    } else if (type == "notes.ready") {
+        m_notesState = "ready";
+        if (m_notesDir == m_historyDir) {
+            m_historyNotes = e["notes"].toObject()["text"].toString();
+            emit historyChanged();
+        }
+    } else {
+        m_notesState = "failed";
+    }
+    emit notesChanged();
 }
 
 int Backend::elapsed() const { return m_recording && m_since.isValid() ? int(m_since.secsTo(QDateTime::currentDateTimeUtc())) : 0; }
@@ -99,6 +280,40 @@ QString Backend::agentLabel(const QString &name) const {
     return name.isEmpty() ? QString() : name.left(1).toUpper() + name.mid(1);
 }
 
+QString Backend::modelFor(const QString &name) const {
+    QString recommended;
+    bool known = false;
+    const QString saved = m_settings->value("assist/model/" + name).toString();
+    for (const QVariant &a : m_agents) {
+        const QVariantMap agent = a.toMap();
+        if (agent["name"].toString() != name)
+            continue;
+        for (const QVariant &m : agent["models"].toList()) {
+            const QVariantMap model = m.toMap();
+            known = known || model["id"].toString() == saved;
+            if (model["recommended"].toBool())
+                recommended = model["id"].toString();
+        }
+    }
+    // WHY: a model the agent no longer lists would fail every answer; the host also
+    // falls back to the recommended one when no model is sent.
+    return known ? saved : recommended;
+}
+QVariantMap Backend::agentModels() const {
+    QVariantMap out;
+    for (const QVariant &a : m_agents) {
+        const QString name = a.toMap()["name"].toString();
+        out[name] = modelFor(name);
+    }
+    return out;
+}
+void Backend::setAgentModel(const QString &name, const QString &model) {
+    if (model == modelFor(name) && m_settings->contains("assist/model/" + name))
+        return;
+    m_settings->setValue("assist/model/" + name, model);
+    emit agentModelsChanged();
+}
+
 void Backend::refreshAgents() {
     if (m_agentsLoading)
         return;
@@ -119,6 +334,7 @@ void Backend::refreshAgents() {
                 emit agentChanged();
         }
         emit agentsChanged();
+        emit agentModelsChanged();
     });
 }
 
@@ -186,7 +402,7 @@ bool Backend::failed(const QJsonObject &response) {
     return true;
 }
 
-void Backend::start(const QString &title) {
+void Backend::start(const QString &title, const QString &context) {
     if (m_recording || m_starting)
         return;
     m_starting = true;
@@ -204,6 +420,16 @@ void Backend::start(const QString &title) {
                      {"no_system", !systemAudio()}};
     if (!profiles.isEmpty())
         opts["profile"] = profiles;
+    if (!notesTemplate().isEmpty())
+        opts["template"] = notesTemplate();
+    if (!autoNotes())
+        opts["no_notes"] = true;
+    if (!separateVoices())
+        opts["no_voices"] = true;
+    if (const QString c = context.trimmed(); !c.isEmpty() && agent() != "nenhum")
+        opts["context"] = c;
+    if (const QString model = modelFor(agent()); !model.isEmpty())
+        opts["model"] = model;
     m_core->request({{"v", 1}, {"cmd", "start"}, {"start", opts}}, [this](const QJsonObject &r) {
         m_starting = false;
         emit startingChanged();
@@ -234,6 +460,8 @@ void Backend::syncStatus() {
             setMeetingAgent(st["agent"].toString(), st["mode"].toString());
             setRecording(true, st["title"].toString(), st["dir"].toString(),
                          QDateTime::currentDateTimeUtc().addSecs(-qint64(st["elapsed"].toDouble())));
+            m_previous = st["previous"].toString();
+            emit recordingChanged();
             const QString dir = st["dir"].toString();
             m_core->request({{"v", 1}, {"cmd", "meeting"}, {"dir", dir}}, [this, dir](const QJsonObject &m) {
                 if (!m["ok"].toBool() || dir != m_dir)
@@ -260,6 +488,9 @@ void Backend::openMeeting(const QString &dir) {
             return;
         m_history.clear();
         m_historyDir = dir;
+        m_historyNotes = r["notes"].toString();
+        m_historyContext = r["context"].toString();
+        m_historyRefined = r["refined"].toBool();
         m_historyTitle.clear();
         m_historyStart = {};
         m_historyDuration = 0;
@@ -272,6 +503,7 @@ void Backend::openMeeting(const QString &dir) {
                 m_historyStart = QDateTime::fromString(e["at"].toString(), Qt::ISODateWithMs).toLocalTime();
             }
         }
+        m_history.setNames(r["names"].toObject());
         emit historyChanged();
     });
 }
@@ -299,6 +531,11 @@ void Backend::setRecording(bool on, const QString &title, const QString &dir, co
     if (on) {
         m_live.clear();
         m_assistant.clear();
+        m_previous.clear();
+        if (!m_summary.isEmpty()) {
+            m_summary.clear();
+            emit summaryChanged();
+        }
         m_questions = 0;
         emit questionsChanged();
         m_tick.start();
@@ -306,6 +543,8 @@ void Backend::setRecording(bool on, const QString &title, const QString &dir, co
         m_tick.stop();
     }
     m_recording = on;
+    m_heardMe = m_heardOthers = {};
+    heard(m_heardMe, false);
     if (on) {
         m_title = title;
         m_dir = dir;
@@ -323,6 +562,8 @@ void Backend::onEvent(const QJsonObject &e) {
         syncStatus();
         refreshMeetings();
         refreshAgents();
+        refreshTemplates();
+        refreshVoices();
         return;
     }
     if (type == "soprin.disconnected") {
@@ -335,8 +576,11 @@ void Backend::onEvent(const QJsonObject &e) {
     if (type == "audio.level") {
         const QJsonObject l = e["level"].toObject();
         const double v = levelFromRms(l["rms"].toDouble());
-        double &target = l["speaker"].toString() == "voce" ? m_meLevel : m_othersLevel;
+        const bool me = l["speaker"].toString() == "voce";
+        double &target = me ? m_meLevel : m_othersLevel;
         target = std::max(v, target);
+        if (m_recording)
+            heard(me ? m_heardMe : m_heardOthers, v > 0.35);
         if (!m_decay.isActive())
             m_decay.start();
         emit levelsChanged();
@@ -348,6 +592,28 @@ void Backend::onEvent(const QJsonObject &e) {
         if (m["dir"].toString() != m_dir || !m_recording)
             setRecording(true, m["title"].toString(), m["dir"].toString(),
                          QDateTime::fromString(e["at"].toString(), Qt::ISODateWithMs));
+        if (m["previous"].toString() != m_previous) {
+            m_previous = m["previous"].toString();
+            emit recordingChanged();
+        }
+        return;
+    }
+    if (type == "summary.updated") {
+        m_summary = e["summary"].toObject()["text"].toString();
+        emit summaryChanged();
+        return;
+    }
+    if (type.startsWith("notes.")) {
+        onNotesEvent(type, e);
+        return;
+    }
+    if (type == "ui.mini") {
+        toggleMini();
+        return;
+    }
+    if (type == "person.named") {
+        const QJsonObject p = e["person"].toObject();
+        named(e["meeting"].toObject()["dir"].toString(), p["id"].toString(), p["name"].toString());
         return;
     }
     if (type == "meeting.stop") {
@@ -363,6 +629,11 @@ void Backend::onEvent(const QJsonObject &e) {
         if (!m_assistant.apply(e) && type == "assist.error")
             setError(e["error"].toObject()["message"].toString());
         return;
+    }
+    if (type == "utterance") {
+        const bool me = e["utterance"].toObject()["speaker"].toString() == "voce";
+        (me ? m_heardMe : m_heardOthers) = {};
+        heard(m_heardMe, false);
     }
     if (type == "question.detected")
         m_assistant.apply(e);

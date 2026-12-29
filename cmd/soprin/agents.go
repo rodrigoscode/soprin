@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"sync"
@@ -45,6 +46,9 @@ func readyProvider(name, model string) (agent.Provider, error) {
 	if err != nil {
 		return nil, err
 	}
+	if model == "" {
+		p, _ = provider(name, agent.Recommended(p.Models()))
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	st, err := p.Status(ctx)
@@ -71,7 +75,7 @@ func agentInfos(ctx context.Context) []api.AgentInfo {
 		go func() {
 			defer wg.Done()
 			p, _ := provider(name, "")
-			info := api.AgentInfo{Name: name, Label: agentLabels[name], Installable: can, CanLogout: name != "copilot"}
+			info := api.AgentInfo{Name: name, Label: agentLabels[name], Installable: can, CanLogout: name != "copilot", Models: modelInfos(p.Models())}
 			sctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 			defer cancel()
 			st, err := p.Status(sctx)
@@ -89,6 +93,39 @@ func agentInfos(ctx context.Context) []api.AgentInfo {
 	return out
 }
 
+func modelInfos(ms []agent.Model) []api.ModelInfo {
+	out := make([]api.ModelInfo, len(ms))
+	for i, m := range ms {
+		out[i] = api.ModelInfo{ID: m.ID, Label: m.Label, Speed: string(m.Speed), Note: m.Note, Recommended: m.Recommended}
+	}
+	return out
+}
+
+var speedLabels = map[agent.Speed]string{agent.SpeedFast: "rápido", agent.SpeedBalanced: "equilibrado", agent.SpeedSlow: "lento"}
+
+func printModels(w io.Writer, names []string) error {
+	var b strings.Builder
+	for i, name := range names {
+		p, err := provider(name, "")
+		if err != nil {
+			return err
+		}
+		if i > 0 {
+			b.WriteString("\n")
+		}
+		fmt.Fprintf(&b, "%s (-agent %s)\n", agentLabels[name], name)
+		for _, m := range p.Models() {
+			star := " "
+			if m.Recommended {
+				star = "★"
+			}
+			fmt.Fprintf(&b, "  %s %-24s %-12s %s\n", star, m.ID, speedLabels[m.Speed], m.Note)
+		}
+	}
+	_, err := io.WriteString(w, b.String())
+	return err
+}
+
 func logoutAgent(ctx context.Context, name string) error {
 	p, err := provider(name, "")
 	if err != nil {
@@ -99,6 +136,17 @@ func logoutAgent(ctx context.Context, name string) error {
 
 func agents(args []string) error {
 	ctx := context.Background()
+	if len(args) > 0 && args[0] == "models" {
+		names := agentNames
+		if len(args) > 1 {
+			names = args[1:]
+		}
+		if err := printModels(os.Stdout, names); err != nil {
+			return err
+		}
+		fmt.Println("\n★ recomendado para tempo real; é o usado quando -model fica vazio")
+		return nil
+	}
 	if len(args) == 0 || args[0] == "status" {
 		for _, a := range agentInfos(ctx) {
 			switch {
@@ -120,7 +168,7 @@ func agents(args []string) error {
 		return err
 	}
 	if fs.NArg() != 1 {
-		return errors.New("uso: soprin agents [login|logout|install] [-wait] NOME")
+		return errors.New("uso: soprin agents [status | models [NOME] | login|logout|install [-wait] NOME]")
 	}
 	name := fs.Arg(0)
 	p, err := provider(name, "")
@@ -136,7 +184,7 @@ func agents(args []string) error {
 	case "install":
 		run = func() error { return install(ctx, name) }
 	default:
-		return fmt.Errorf("agents %q não existe: use status, login, logout ou install", args[0])
+		return fmt.Errorf("agents %q não existe: use status, models, login, logout ou install", args[0])
 	}
 	err = run()
 	if *wait {

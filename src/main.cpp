@@ -73,8 +73,14 @@ static int gui(int argc, char *argv[]) {
         }
         const int delay = qEnvironmentVariableIsSet("OMARCHY_LOOK_DELAY_MS") ? qEnvironmentVariableIntValue("OMARCHY_LOOK_DELAY_MS") : 1500;
         QTimer::singleShot(800 + keys.size() * 300 + delay, &app, [&engine, shot] {
-            if (auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst()))
-                window->grabWindow().save(shot);
+            auto *main = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
+            if (main)
+                main->grabWindow().save(shot);
+            for (QWindow *other : QGuiApplication::topLevelWindows()) {
+                auto *window = qobject_cast<QQuickWindow *>(other);
+                if (window && window != main && window->isVisible() && !window->objectName().isEmpty())
+                    window->grabWindow().save(QString(shot).replace(".png", "-" + window->objectName() + ".png"));
+            }
             QCoreApplication::quit();
         });
     }

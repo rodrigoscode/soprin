@@ -3,6 +3,7 @@ package meeting
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"sync"
 	"time"
@@ -10,8 +11,10 @@ import (
 	"soprin/internal/clock"
 	"soprin/internal/core/audio"
 	"soprin/internal/core/events"
+	"soprin/internal/core/live"
 	"soprin/internal/core/transcriber"
 	"soprin/internal/core/vad"
+	"soprin/internal/core/voice"
 )
 
 type Store interface {
@@ -28,6 +31,10 @@ type Listener interface {
 	Flush(ctx context.Context) error
 }
 
+type Voices interface {
+	Identify(ctx context.Context, samples []int16) (voice.Person, error)
+}
+
 type Track struct {
 	Speaker events.Speaker
 	Source  audio.Source
@@ -39,9 +46,13 @@ type Config struct {
 	PID            int
 	Agent          string
 	Mode           string
+	Previous       string
 	VAD            vad.Config
 	StatusInterval time.Duration
 	Listeners      []Listener
+	Voices         Voices
+	// WHY: an engine that records and transcribes by itself replaces the tracks, the VAD and the transcriber.
+	Live live.Transcriber
 }
 
 type Session struct {
@@ -51,19 +62,23 @@ type Session struct {
 	tr     transcriber.Transcriber
 	tracks []Track
 
-	mu      sync.Mutex
-	start   time.Time
-	lines   int
-	pending int
-	last    []events.Line
-	errs    []error
-	done    bool
+	mu       sync.Mutex
+	start    time.Time
+	lines    int
+	pending  int
+	last     []events.Line
+	errs     []error
+	done     bool
+	voiceErr bool
+
+	identified func()
 }
 
 type job struct {
 	speaker    events.Speaker
 	start, end time.Duration
 	path       string
+	samples    []int16
 }
 
 func New(cfg Config, clk clock.Clock, store Store, tr transcriber.Transcriber, tracks []Track) *Session {
@@ -75,25 +90,8 @@ func New(cfg Config, clk clock.Clock, store Store, tr transcriber.Transcriber, t
 
 func (s *Session) Run(ctx context.Context) error {
 	start := events.MeetingStart(s.start, s.cfg.Title, s.cfg.Dir)
-	start.Meeting.Agent, start.Meeting.Mode = s.cfg.Agent, s.cfg.Mode
+	start.Meeting.Agent, start.Meeting.Mode, start.Meeting.Previous = s.cfg.Agent, s.cfg.Mode, s.cfg.Previous
 	s.emit(start)
-
-	jobs := make(chan job, 256)
-	var capWG sync.WaitGroup
-	for _, t := range s.tracks {
-		capWG.Add(1)
-		go func() {
-			defer capWG.Done()
-			s.capture(ctx, t, jobs)
-		}()
-	}
-
-	workDone := make(chan struct{})
-	go func() {
-		defer close(workDone)
-		// WHY: audio recorded before stop must still be transcribed.
-		s.work(context.WithoutCancel(ctx), jobs)
-	}()
 
 	statusCtx, stopStatus := context.WithCancel(context.WithoutCancel(ctx))
 	statusDone := make(chan struct{})
@@ -104,9 +102,11 @@ func (s *Session) Run(ctx context.Context) error {
 		}
 	}()
 
-	capWG.Wait()
-	close(jobs)
-	<-workDone
+	if s.cfg.Live != nil {
+		s.runLive(ctx)
+	} else {
+		s.runTracks(ctx)
+	}
 	for _, l := range s.cfg.Listeners {
 		if err := l.Flush(context.WithoutCancel(ctx)); err != nil {
 			s.fail(err)
@@ -125,6 +125,28 @@ func (s *Session) Run(ctx context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return errors.Join(s.errs...)
+}
+
+func (s *Session) runTracks(ctx context.Context) {
+	jobs := make(chan job, 256)
+	var capWG sync.WaitGroup
+	for _, t := range s.tracks {
+		capWG.Add(1)
+		go func() {
+			defer capWG.Done()
+			s.capture(ctx, t, jobs)
+		}()
+	}
+
+	workDone := make(chan struct{})
+	go func() {
+		defer close(workDone)
+		// WHY: audio recorded before stop must still be transcribed.
+		s.work(context.WithoutCancel(ctx), jobs)
+	}()
+	capWG.Wait()
+	close(jobs)
+	<-workDone
 }
 
 func (s *Session) capture(ctx context.Context, t Track, jobs chan<- job) {
@@ -147,7 +169,7 @@ func (s *Session) capture(ctx context.Context, t Track, jobs chan<- job) {
 		s.mu.Lock()
 		s.pending++
 		s.mu.Unlock()
-		jobs <- job{speaker: t.Speaker, start: c.Start, end: c.End, path: path}
+		jobs <- job{speaker: t.Speaker, start: c.Start, end: c.End, path: path, samples: c.Samples}
 	}
 
 	var peak float64
@@ -176,6 +198,8 @@ func (s *Session) capture(ctx context.Context, t Track, jobs chan<- job) {
 func (s *Session) work(ctx context.Context, jobs <-chan job) {
 	for j := range jobs {
 		t0 := s.clk.Now()
+		voiceCtx, stopVoice := context.WithCancel(ctx)
+		who := s.identify(voiceCtx, j)
 		res, err := s.tr.Transcribe(ctx, j.path)
 		s.mu.Lock()
 		s.pending--
@@ -187,16 +211,63 @@ func (s *Session) work(ctx context.Context, jobs <-chan job) {
 		case res.NoSpeech || res.Text == "":
 		default:
 			e := events.NewUtterance(s.clk.Now(), s.since(), j.speaker, j.start, j.end, res.Text, name, s.clk.Now().Sub(t0))
+			if p := s.heard(who, name); p.ID != "" {
+				e.Utterance.Person, e.Utterance.Label = p.ID, p.Label()
+			}
 			s.mu.Lock()
 			s.lines++
-			s.last = append(s.last, events.Line{Speaker: j.speaker, Label: j.speaker.Label(), Text: res.Text})
+			s.last = append(s.last, events.Line{Speaker: j.speaker, Person: e.Utterance.Person, Label: e.Utterance.Label, Text: res.Text})
 			if len(s.last) > 5 {
 				s.last = s.last[len(s.last)-5:]
 			}
 			s.mu.Unlock()
 			s.emit(e)
 		}
+		stopVoice()
 		s.writeStatus()
+	}
+}
+
+type identified struct {
+	p   voice.Person
+	err error
+}
+
+// WHY: the voice is told while the stretch is transcribed, which takes far longer; the line never waits for it.
+func (s *Session) identify(ctx context.Context, j job) <-chan identified {
+	if s.cfg.Voices == nil || j.speaker != events.Others {
+		return nil
+	}
+	out := make(chan identified, 1)
+	go func() {
+		p, err := s.cfg.Voices.Identify(ctx, j.samples)
+		out <- identified{p, err}
+		if s.identified != nil {
+			s.identified()
+		}
+	}()
+	return out
+}
+
+func (s *Session) heard(who <-chan identified, chunk string) voice.Person {
+	if who == nil {
+		return voice.Person{}
+	}
+	select {
+	case r := <-who:
+		if r.err != nil {
+			s.mu.Lock()
+			first := !s.voiceErr
+			s.voiceErr = true
+			s.mu.Unlock()
+			if first {
+				s.emit(events.ChunkError(s.clk.Now(), s.since(), chunk, fmt.Errorf("separar as vozes: %w", r.err)))
+			}
+			return voice.Person{}
+		}
+		return r.p
+	default:
+		return voice.Person{}
 	}
 }
 
@@ -231,7 +302,7 @@ func (s *Session) Status() events.Status {
 	return events.Status{
 		V: events.SchemaVersion, Recording: !s.done, Title: s.cfg.Title, Dir: s.cfg.Dir,
 		Elapsed: s.since().Seconds(), Lines: s.lines, Pending: s.pending, PID: s.cfg.PID,
-		Last: append([]events.Line{}, s.last...), Agent: s.cfg.Agent, Mode: s.cfg.Mode,
+		Last: append([]events.Line{}, s.last...), Agent: s.cfg.Agent, Mode: s.cfg.Mode, Previous: s.cfg.Previous,
 	}
 }
 

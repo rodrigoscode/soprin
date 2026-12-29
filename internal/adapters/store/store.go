@@ -67,6 +67,9 @@ func open(p string) (*os.File, error) {
 }
 
 func (s *Store) Emit(e events.Event) error {
+	if e.Type.SocketOnly() {
+		return fmt.Errorf("%s não vai para o events.jsonl: é só para quem assina o socket; publique no hub (hub.Publish), não num Sink que inclua o store", e.Type)
+	}
 	b, err := json.Marshal(e)
 	if err != nil {
 		return err

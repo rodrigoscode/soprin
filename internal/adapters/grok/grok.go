@@ -27,6 +27,15 @@ var _ agent.Provider = (*Client)(nil)
 
 func (c *Client) Name() string { return "grok" }
 
+// WHY: xAI describes grok-4.20-non-reasoning as its speed model; grok-4.7 reasons
+// (default effort high) before answering. "grok models" lists what the account can use.
+func (c *Client) Models() []agent.Model {
+	return []agent.Model{
+		{ID: "grok-4.20-non-reasoning", Label: "Grok 4.20 (sem raciocínio)", Speed: agent.SpeedFast, Recommended: true, Note: "responde direto, sem pensar antes"},
+		{ID: "grok-4.7", Label: "Grok 4.7", Speed: agent.SpeedSlow, Note: "o mais capaz, pensa antes de responder"},
+	}
+}
+
 func (c *Client) Ask(ctx context.Context, p agent.Prompt) (string, error) {
 	// WHY: grok headless mode only documents the prompt as the -p argument.
 	args := []string{"-p", p.User, "--system-prompt-override", p.System, "--output-format", "plain",

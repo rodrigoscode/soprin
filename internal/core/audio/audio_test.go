@@ -3,6 +3,8 @@ package audio
 import (
 	"bytes"
 	"encoding/binary"
+	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -29,5 +31,23 @@ func TestRMS(t *testing.T) {
 	}
 	if r := RMS([]int16{1000, -1000}); r != 1000 {
 		t.Fatalf("RMS = %v, quero 1000", r)
+	}
+}
+
+func TestReadWAVReadsWhatWriteWAVWrote(t *testing.T) {
+	var b bytes.Buffer
+	want := []int16{1, -1, 300, -32768, 32767}
+	if err := WriteWAV(&b, want); err != nil {
+		t.Fatal(err)
+	}
+	got, err := ReadWAV(&b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("leu %v, quero %v", got, want)
+	}
+	if _, err := ReadWAV(strings.NewReader("RIFF....WAVEjunk")); err == nil {
+		t.Fatal("WAV quebrado devia dar erro")
 	}
 }

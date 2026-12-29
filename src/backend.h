@@ -27,6 +27,7 @@ class Backend : public QObject {
     Q_PROPERTY(TextFilter *transcript READ transcript CONSTANT)
     Q_PROPERTY(TextFilter *meetings READ meetings CONSTANT)
     Q_PROPERTY(TranscriptModel *history READ history CONSTANT)
+    Q_PROPERTY(TranscriptModel *liveTranscript READ liveModel CONSTANT)
     Q_PROPERTY(QString historyDir READ historyDir NOTIFY historyChanged)
     Q_PROPERTY(QString historyTitle READ historyTitle NOTIFY historyChanged)
     Q_PROPERTY(QDateTime historyStart READ historyStart NOTIFY historyChanged)
@@ -39,11 +40,32 @@ class Backend : public QObject {
     Q_PROPERTY(bool autoAnswer READ autoAnswer WRITE setAutoAnswer NOTIFY settingsChanged)
     Q_PROPERTY(QString profile READ profile WRITE setProfile NOTIFY settingsChanged)
     Q_PROPERTY(QVariantList agents READ agents NOTIFY agentsChanged)
+    Q_PROPERTY(QVariantMap agentModels READ agentModels NOTIFY agentModelsChanged)
     Q_PROPERTY(bool agentsLoading READ agentsLoading NOTIFY agentsChanged)
     Q_PROPERTY(QString waitingFor READ waitingFor NOTIFY agentsChanged)
     Q_PROPERTY(QString meetingAgent READ meetingAgent NOTIFY recordingChanged)
     Q_PROPERTY(QString meetingMode READ meetingMode NOTIFY recordingChanged)
     Q_PROPERTY(AssistantModel *assistant READ assistant CONSTANT)
+    Q_PROPERTY(QString summary READ summary NOTIFY summaryChanged)
+    Q_PROPERTY(QString previous READ previous NOTIFY recordingChanged)
+    Q_PROPERTY(bool pendingMe READ pendingMe NOTIFY pendingChanged)
+    Q_PROPERTY(bool pendingOthers READ pendingOthers NOTIFY pendingChanged)
+    Q_PROPERTY(bool mini READ mini WRITE setMini NOTIFY miniChanged)
+    Q_PROPERTY(QString historyNotes READ historyNotes NOTIFY historyChanged)
+    Q_PROPERTY(QString historyContext READ historyContext NOTIFY historyChanged)
+    Q_PROPERTY(bool historyRefined READ historyRefined NOTIFY historyChanged)
+    Q_PROPERTY(QString notesDir READ notesDir NOTIFY notesChanged)
+    Q_PROPERTY(QString notesTitle READ notesTitle NOTIFY notesChanged)
+    Q_PROPERTY(QString notesState READ notesState NOTIFY notesChanged)
+    Q_PROPERTY(QVariantList templates READ templates NOTIFY templatesChanged)
+    Q_PROPERTY(QString notesTemplate READ notesTemplate WRITE setNotesTemplate NOTIFY settingsChanged)
+    Q_PROPERTY(bool autoNotes READ autoNotes WRITE setAutoNotes NOTIFY settingsChanged)
+    Q_PROPERTY(QString recallQuestion READ recallQuestion NOTIFY recallChanged)
+    Q_PROPERTY(QString recallAnswer READ recallAnswer NOTIFY recallChanged)
+    Q_PROPERTY(bool recalling READ recalling NOTIFY recallChanged)
+    Q_PROPERTY(QVariantMap voices READ voices NOTIFY voicesChanged)
+    Q_PROPERTY(bool voicesBusy READ voicesBusy NOTIFY voicesChanged)
+    Q_PROPERTY(bool separateVoices READ separateVoices WRITE setSeparateVoices NOTIFY settingsChanged)
 
 public:
     Backend(Core *core, QSettings *settings, QObject *parent = nullptr);
@@ -81,15 +103,41 @@ public:
     QString profile() const;
     void setProfile(const QString &paths);
     QVariantList agents() const { return m_agents; }
+    QVariantMap agentModels() const;
+    QString modelFor(const QString &name) const;
     bool agentsLoading() const { return m_agentsLoading; }
     QString waitingFor() const { return m_waitingFor; }
     QString meetingAgent() const { return m_meetingAgent; }
     QString meetingMode() const { return m_meetingMode; }
     AssistantModel *assistant() { return &m_assistant; }
+    QString summary() const { return m_summary; }
+    QString previous() const { return m_previous; }
+    bool pendingMe() const { return pending(m_heardMe); }
+    bool pendingOthers() const { return pending(m_heardOthers); }
+    bool mini() const { return m_mini; }
+    void setMini(bool on);
+    QString historyNotes() const { return m_historyNotes; }
+    QString historyContext() const { return m_historyContext; }
+    bool historyRefined() const { return m_historyRefined; }
+    QString notesDir() const { return m_notesDir; }
+    QString notesTitle() const { return m_notesTitle; }
+    QString notesState() const { return m_notesState; }
+    QVariantList templates() const { return m_templates; }
+    QString notesTemplate() const;
+    void setNotesTemplate(const QString &name);
+    bool autoNotes() const;
+    void setAutoNotes(bool on);
+    QString recallQuestion() const { return m_recallQuestion; }
+    QString recallAnswer() const { return m_recallAnswer; }
+    bool recalling() const { return m_recalling; }
+    QVariantMap voices() const { return m_voices; }
+    bool voicesBusy() const { return m_voicesBusy; }
+    bool separateVoices() const;
+    void setSeparateVoices(bool on);
 
     static double levelFromRms(double rms);
 
-    Q_INVOKABLE void start(const QString &title);
+    Q_INVOKABLE void start(const QString &title, const QString &context = {});
     Q_INVOKABLE void stop();
     Q_INVOKABLE void refreshMeetings();
     Q_INVOKABLE void openMeeting(const QString &dir);
@@ -103,9 +151,21 @@ public:
     Q_INVOKABLE void logoutAgent(const QString &name);
     Q_INVOKABLE void installAgent(const QString &name);
     Q_INVOKABLE QString agentLabel(const QString &name) const;
+    Q_INVOKABLE void setAgentModel(const QString &name, const QString &model);
     Q_INVOKABLE void answer(int questionId);
     Q_INVOKABLE void ask(const QString &text);
     Q_INVOKABLE void copyText(const QString &text) const;
+    Q_INVOKABLE void toggleMini() { setMini(!m_mini); }
+    Q_INVOKABLE void writeNotes(const QString &dir, const QString &templateName);
+    Q_INVOKABLE void recall(const QString &question);
+    Q_INVOKABLE void clearRecall();
+    Q_INVOKABLE void refreshTemplates();
+    Q_INVOKABLE int liveRowOfQuestion(int questionId) const;
+    Q_INVOKABLE void rename(const QString &dir, const QString &person, const QString &name);
+    Q_INVOKABLE void refreshVoices();
+    Q_INVOKABLE void downloadVoices();
+    Q_INVOKABLE void forgetVoices();
+    Q_INVOKABLE static QString html(const QString &text) { return AssistantModel::html(text); }
 
 signals:
     void connectedChanged();
@@ -119,7 +179,15 @@ signals:
     void settingsChanged();
     void agentChanged();
     void agentsChanged();
+    void agentModelsChanged();
     void utteranceAdded();
+    void summaryChanged();
+    void pendingChanged();
+    void miniChanged();
+    void notesChanged();
+    void templatesChanged();
+    void recallChanged();
+    void voicesChanged();
 
 private:
     void onEvent(const QJsonObject &event);
@@ -129,6 +197,11 @@ private:
     void setError(const QString &message);
     void syncStatus();
     bool failed(const QJsonObject &response);
+    void onNotesEvent(const QString &type, const QJsonObject &event);
+    void heard(QDateTime &when, bool loud);
+    void named(const QString &dir, const QString &person, const QString &name);
+    void voicesRequest(const QString &action);
+    static bool pending(const QDateTime &heard);
 
     Core *m_core;
     QSettings *m_settings;
@@ -161,4 +234,23 @@ private:
     QString m_historyTitle;
     QDateTime m_historyStart;
     double m_historyDuration = 0;
+    QString m_historyNotes;
+    QString m_historyContext;
+    bool m_historyRefined = false;
+    QString m_summary;
+    QString m_previous;
+    QDateTime m_heardMe;
+    QDateTime m_heardOthers;
+    bool m_pendingMe = false;
+    bool m_pendingOthers = false;
+    bool m_mini = false;
+    QString m_notesDir;
+    QString m_notesTitle;
+    QString m_notesState;
+    QVariantList m_templates;
+    QString m_recallQuestion;
+    QString m_recallAnswer;
+    bool m_recalling = false;
+    QVariantMap m_voices;
+    bool m_voicesBusy = false;
 };

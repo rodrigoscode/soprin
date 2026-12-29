@@ -22,6 +22,9 @@ ApplicationWindow {
     readonly property bool rightToLeft: Qt.application.layoutDirection === Qt.RightToLeft
     readonly property bool typing: activeFocusItem instanceof TextInput || activeFocusItem instanceof TextEdit
     property int page: 0
+    readonly property bool focusMode: backend.recording && page === 0
+
+    MiniWindow {}
 
     onActiveChanged: if (active) backend.refreshAgents()
 
@@ -85,6 +88,17 @@ ApplicationWindow {
             livePage.assistantPanel.focusAsk()
         }
     }
+    Shortcut { sequence: "M"; enabled: !win.typing; onActivated: backend.toggleMini() }
+    Shortcut {
+        sequence: "S"
+        enabled: !win.typing && backend.recording && backend.meetingAgent !== ""
+        onActivated: {
+            win.go(0)
+            livePage.assistantPanel.tab = livePage.assistantPanel.tab === 1 ? 0 : 1
+        }
+    }
+    Shortcut { sequence: "N"; enabled: !win.typing && win.page === 1; onActivated: historyPage.tab = 0 }
+    Shortcut { sequence: "T"; enabled: !win.typing && win.page === 1; onActivated: historyPage.tab = 1 }
     Shortcut { sequence: "Ctrl+N"; enabled: !backend.recording; onActivated: { win.go(0); livePage.titleInput.forceActiveFocus() } }
 
     Item {
@@ -98,7 +112,9 @@ ApplicationWindow {
 
             Rectangle {
                 objectName: "sidebar"
-                Layout.preferredWidth: 244
+                Layout.preferredWidth: win.focusMode ? 68 : 244
+                Behavior on Layout.preferredWidth { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+                clip: true
                 Layout.fillHeight: true
                 color: ui.sidebar
 
@@ -131,6 +147,7 @@ ApplicationWindow {
                             Glyph { anchors.centerIn: parent; name: "live"; size: 18; stroke: 2.4; color: ui.light ? "white" : ui.bg }
                         }
                         ColumnLayout {
+                            visible: !win.focusMode
                             spacing: 0
                             Label { text: "Soprin"; font.pixelSize: 15; font.weight: Font.Bold; color: ui.text }
                             Label { text: qsTr("Meeting assistant"); font.pixelSize: 11; color: ui.faint }
@@ -139,6 +156,7 @@ ApplicationWindow {
 
                     NavItem {
                         objectName: "navLive"
+                        compact: win.focusMode
                         Layout.fillWidth: true
                         text: qsTr("Live")
                         glyph: "live"
@@ -149,6 +167,7 @@ ApplicationWindow {
                     }
                     NavItem {
                         objectName: "navHistory"
+                        compact: win.focusMode
                         Layout.fillWidth: true
                         text: qsTr("History")
                         glyph: "history"
@@ -159,6 +178,7 @@ ApplicationWindow {
                     }
                     NavItem {
                         objectName: "navSettings"
+                        compact: win.focusMode
                         Layout.fillWidth: true
                         text: qsTr("Settings")
                         glyph: "sliders"
@@ -167,11 +187,22 @@ ApplicationWindow {
                         onClicked: win.go(2)
                     }
 
+                    NavItem {
+                        objectName: "navMini"
+                        compact: win.focusMode
+                        Layout.fillWidth: true
+                        text: qsTr("Compact window")
+                        glyph: "mini"
+                        keys: "M"
+                        checked: backend.mini
+                        onClicked: backend.toggleMini()
+                    }
+
                     Label {
                         Layout.topMargin: 22
                         Layout.leftMargin: 10
                         Layout.bottomMargin: 4
-                        visible: recent.count > 0
+                        visible: recent.count > 0 && !win.focusMode
                         text: qsTr("RECENT")
                         font.pixelSize: 11
                         font.weight: Font.Bold
@@ -186,7 +217,7 @@ ApplicationWindow {
                             required property int index
                             required property string dir
                             required property string title
-                            visible: index < 5
+                            visible: index < 5 && !win.focusMode
                             Layout.fillWidth: true
                             implicitHeight: visible ? 32 : 0
                             hoverEnabled: true
@@ -241,17 +272,19 @@ ApplicationWindow {
                             }
                             Label {
                                 objectName: "connection"
+                                visible: !win.focusMode
                                 Layout.fillWidth: true
                                 text: backend.connected ? qsTr("Recorder ready") : qsTr("Recorder offline")
                                 font.pixelSize: 12
                                 color: ui.muted
                                 elide: Text.ElideRight
                             }
-                            IconButton { glyph: "keyboard"; size: 28; tip: qsTr("Shortcuts (?)"); onClicked: help.open() }
+                            IconButton { visible: !win.focusMode; glyph: "keyboard"; size: 28; tip: qsTr("Shortcuts (?)"); onClicked: help.open() }
                         }
                     }
 
                     Rectangle {
+                        visible: !win.focusMode
                         Layout.fillWidth: true
                         Layout.topMargin: 6
                         Layout.preferredHeight: 38
@@ -373,6 +406,9 @@ ApplicationWindow {
                     { keys: "Ctrl+N", action: qsTr("Name the next meeting") },
                     { keys: "A", action: qsTr("Answer the latest question") },
                     { keys: "Ctrl+K", action: qsTr("Ask the assistant") },
+                    { keys: "S", action: qsTr("Answers or summary so far") },
+                    { keys: "M", action: qsTr("Show or hide the compact window") },
+                    { keys: "N / T", action: qsTr("Notes or transcript, in the history") },
                     { keys: "Ctrl+1 / 2 / 3", action: qsTr("Live, history, settings") },
                     { keys: "Ctrl+F", action: qsTr("Search") },
                     { keys: "Ctrl+T", action: qsTr("Switch between Omarchy, light and dark") },

@@ -2,9 +2,20 @@
 
 #include "theme.h"
 
+#include <QFontDatabase>
+
+QString Appearance::display() {
+    static const QString family = [] {
+        const QStringList families = QFontDatabase::applicationFontFamilies(QFontDatabase::addApplicationFont(":/fonts/EBGaramond.ttf"));
+        return families.isEmpty() ? QStringLiteral("serif") : families.first();
+    }();
+    return family;
+}
+
 Appearance::Appearance(Theme *theme, QSettings *settings, QObject *parent)
     : QObject(parent), m_theme(theme), m_settings(settings),
       m_mode(settings->value("appearance/mode", "system").toString()) {
+    display();
     connect(theme, &Theme::changed, this, &Appearance::changed);
 }
 

@@ -9,10 +9,14 @@ AbstractButton {
     property string badge
     property bool live: false
     property string keys
+    property bool compact: false
 
     implicitHeight: 40
     focusPolicy: Qt.NoFocus
     hoverEnabled: true
+    ToolTip.visible: compact && hovered
+    ToolTip.text: text
+    ToolTip.delay: 300
 
     background: Rectangle {
         radius: Math.min(ui.radius, 10)
@@ -40,6 +44,7 @@ AbstractButton {
             color: root.checked ? ui.accent : ui.muted
         }
         Label {
+            visible: !root.compact
             Layout.fillWidth: true
             text: root.text
             elide: Text.ElideRight
@@ -61,13 +66,13 @@ AbstractButton {
             }
         }
         Label {
-            visible: root.badge !== "" && !root.live
+            visible: root.badge !== "" && !root.live && !root.compact
             text: root.badge
             color: ui.faint
             font.pixelSize: 12
         }
         Label {
-            visible: root.keys !== "" && root.hovered && !root.live
+            visible: root.keys !== "" && root.hovered && !root.live && !root.compact
             text: root.keys
             color: ui.faint
             font.pixelSize: 11

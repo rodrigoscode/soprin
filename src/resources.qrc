@@ -19,6 +19,14 @@
         <file alias="SourceChip.qml">SourceChip.qml</file>
         <file alias="StatPill.qml">StatPill.qml</file>
         <file alias="TranscriptBubble.qml">TranscriptBubble.qml</file>
+        <file alias="TalkBar.qml">TalkBar.qml</file>
+        <file alias="Chip.qml">Chip.qml</file>
+        <file alias="Timeline.qml">Timeline.qml</file>
+        <file alias="PeopleRow.qml">PeopleRow.qml</file>
+        <file alias="RenamePopup.qml">RenamePopup.qml</file>
+        <file alias="MiniWindow.qml">MiniWindow.qml</file>
+        <file alias="NotesWriter.qml">NotesWriter.qml</file>
+        <file alias="fonts/EBGaramond.ttf">fonts/EBGaramond.ttf</file>
         <file alias="soprin.svg">../share/soprin.svg</file>
         <file alias="i18n/en.json">i18n/en.json</file>
         <file alias="i18n/pt-BR.json">i18n/pt-BR.json</file>
